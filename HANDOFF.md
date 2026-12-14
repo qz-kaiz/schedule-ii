@@ -11,39 +11,42 @@ still says "Green District", which was a working title.
 
 ## Where things stand
 
-| Plan phase              | Status                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| 1. Planning             | Mostly done: design plan, architecture notes, palette in `game-data`. No concept art.                  |
-| 2. Engine foundation    | Done and pushed to `main`. The step assist has known edge cases (see "Known issues").                  |
-| 3. Starter neighborhood | In progress. Apartment and first street playable.                                                      |
-| 4. Interactions         | Partly: inventory logic in the simulation. No inventory UI, furniture or object interaction.           |
-| 5. Business simulation  | Partly: money in integer cents, sales, XP and levels, game clock. No production stations or orders.    |
-| 6. Heat and events      | Partly: heat meter, tiers, decay, bust penalties. No encounters or pursuit.                            |
-| 7–9                     | Not started (property management, employees, vehicles).                                                |
-| 10. UI and audio        | Partly: debug overlay (FPS, clock, cash, heat, player position) and a controls hint. No HUD or audio.  |
-| 11. Optimization        | Not started.                                                                                           |
-| 12. Testing and release | Partly: CI runs format, lint, typecheck, unit tests with coverage, build and Playwright browser tests. |
+| Plan phase              | Status                                                            |
+| ----------------------- | ----------------------------------------------------------------- |
+| 1. Planning             | Design plan, architecture and palette ready. Concept art pending. |
+| 2. Engine foundation    | On `main`. See known step assist edge cases below.                |
+| 3. Starter neighborhood | Apartment and first street playable on the feature branch.        |
+| 4. Interactions         | Inventory logic only. Furniture is static. No inventory UI.       |
+| 5. Business simulation  | Cash, sales, XP, levels and clock. No stations or orders yet.     |
+| 6. Heat and events      | Heat, tiers, decay and bust penalties. No encounters or pursuit.  |
+| 7–9                     | Property management, employees and vehicles pending.              |
+| 10. UI and audio        | Debug overlay and controls hint. No gameplay HUD or audio yet.    |
+| 11. Optimization        | Static boxes batched by material and shadow settings.             |
+| 12. Testing and release | CI checks style, types, coverage, build and browser tests.        |
 
-What works in the browser today: the game boots on WebGPU (WebGL2 fallback, or force it with
-`?renderer=webgl`). You walk (WASD), sprint (Shift), jump (Space), look (click for pointer lock,
-or drag) and zoom (wheel) around the first block or use `?world=yard` for a test yard with stairs, ramps, a curb, a ledge and crates. A
-headless simulation runs the clock, cash, inventory, XP and heat, shown in the overlay.
-
-Last verified on `main` at `17fd4e3`: `pnpm check` passes (200 unit tests), both Playwright
-tests pass, and a scripted run of the yard course had no airborne frames.
+The client starts on WebGPU with a WebGL2 fallback. Use `?renderer=webgl` to force WebGL2.
+Walk with WASD, sprint with Shift and jump with Space. Click to capture the mouse or drag to
+look around. Use the wheel to zoom. The overlay shows the clock, cash, level, heat, frame rate,
+renderer and player position.
 
 ## Phase 3 review
 
 Codex leads design, implementation and testing. Claude reviews the changes before integration.
-Compare the local branch against main. Keep pushes subject to owner approval.
+Compare `feat/phase-3-apartment-street` against `main`. The owner approves merges and pushes.
 
-- Start in the 5 × 7 m apartment. Hold W to cross to SUNSTOP, then S to return.
-- Check camera behavior while turning and reversing at the doorway. A camera-only collider
-  keeps the view out of the lintel. The player can pass freely.
-- Check the yard with `?world=yard`. Both maps use the same static box builder.
-- Verified in Chrome on WebGL2. All 200 unit tests and three browser tests passed.
-- Only the first block is playable. Fixtures are static, the shop is a facade, and the
-  boundary walls are temporary. The external Word tracker still reflects the phase 2 baseline.
+- Start at home, walk across the street to SUNSTOP and return over both curbs.
+- Near the shop, turn to face home and move sideways. Check the awning at several pitches.
+  A single camera collider spans all 15 stripes.
+- At the doorway, the camera stays on the player's side of the frame. The avatar fades out
+  between 2 m and 1.45 m so the view stays clear at the threshold.
+- Open `?world=yard` for the stairs, ramps, curb, ledge and crates.
+- Verification on the feature branch covered 209 Vitest tests and three Chrome tests on WebGL2.
+  The street tests use Havok to distinguish camera and player collisions.
+- A fixed-step trace on the street round trip recorded three ticks without ground contact
+  on each uphill curb. The same positions and heights occurred on `8b28789`. The overlay
+  refreshes every 250 ms and can miss the short gap during step assist.
+- Only the first block is playable. The shop is a facade and the boundary walls are temporary.
+  The external Word tracker still reflects the phase 2 baseline.
 
 ## Phase 2 Git state
 
@@ -151,8 +154,8 @@ Unit tests cover the pure rules, but behavior with Havok was checked in a real b
    reads the trace.
 4. **Remove the instrumentation before committing.** Check with `grep -n "__trace" -r apps/client`.
 
-Expected results on the yard course: stairs and the 20° ramp climb to y ≈ 2 with no airborne
-frames. The 60° ramp and the 0.8 m ledge block walking. A jump lands on the ledge. The curb is
+In `?world=yard`, the stairs and the 20° ramp climb to y ≈ 2 with no airborne frames.
+The 60° ramp and the 0.8 m ledge block walking. A jump lands on the ledge. The curb is
 crossed at walk and sprint speed. Landings rest about 0.05 m above the floor.
 
 ## The design plan

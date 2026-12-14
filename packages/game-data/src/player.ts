@@ -72,8 +72,8 @@ export const CAMERA_CONFIG = {
   collisionMinDistance: 0.4,
 
   /** The avatar fades out as the camera comes closer than this, fully hidden at `fadeEnd`. */
-  fadeStart: 1.4,
-  fadeEnd: 0.6,
+  fadeStart: 2,
+  fadeEnd: 1.45,
 } as const;
 
 /** Physical key codes (layout-independent `KeyboardEvent.code`) for each action. Doc §13. */

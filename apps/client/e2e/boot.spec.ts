@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
+
 test('boots the Babylon scene and shows the FPS overlay', async ({ page }) => {
   const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
@@ -25,9 +28,6 @@ async function playerPosition(page: Page): Promise<[number, number, number]> {
 }
 
 test('walks forward and jumps with physics', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-
   await page.goto('/?renderer=webgl&world=yard');
   await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 15_000 });
   const [startX, startY, startZ] = await playerPosition(page);
@@ -48,22 +48,20 @@ test('walks forward and jumps with physics', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect(page.getByTestId('player-grounded')).toHaveText('air', { timeout: 2_000 });
   await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 3_000 });
-
-  expect(errors).toEqual([]);
 });
 
 test('walks from home across the street and back over both curbs', async ({ page }) => {
   await page.goto('/?renderer=webgl');
-  await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 15000 });
+  await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 15_000 });
   expect((await playerPosition(page))[2]).toBeCloseTo(-3.45, 0);
   await page.keyboard.down('w');
   await expect
-    .poll(async () => (await playerPosition(page))[2], { timeout: 15000 })
+    .poll(async () => (await playerPosition(page))[2], { timeout: 15_000 })
     .toBeGreaterThan(11.6);
   await page.keyboard.up('w');
   await page.keyboard.down('s');
   await expect
-    .poll(async () => (await playerPosition(page))[2], { timeout: 15000 })
+    .poll(async () => (await playerPosition(page))[2], { timeout: 15_000 })
     .toBeLessThan(-1);
   await page.keyboard.up('s');
 });

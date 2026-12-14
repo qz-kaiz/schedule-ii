@@ -5,7 +5,7 @@ import type { HavokPlugin } from '@babylonjs/core/Physics/v2/Plugins/havokPlugin
 import type { Scene } from '@babylonjs/core/scene';
 import { CAMERA_CONFIG, PLAYER_CONFIG } from '@schedule-ii/game-data';
 import { damp, degToRad } from '@schedule-ii/shared';
-import { COLLISION_LAYER } from '../engine/physics';
+import { CAMERA_MASK } from '../engine/physics';
 import { rightFromYaw } from '../player/movement';
 import {
   applyLook,
@@ -117,7 +117,7 @@ export class ThirdPersonCamera {
     this.rayEnd.set(this.target.x + offset.x, this.target.y + offset.y, this.target.z + offset.z);
     this.rayResult.reset();
     this.physics.raycast(this.target, this.rayEnd, this.rayResult, {
-      collideWith: COLLISION_LAYER.WORLD | COLLISION_LAYER.CAMERA_ONLY,
+      collideWith: CAMERA_MASK,
     });
     return this.rayResult.hasHit
       ? Vector3.Distance(this.target, this.rayResult.hitPointWorld)

@@ -21,7 +21,9 @@ pnpm install
 pnpm dev            # client at http://localhost:5173
 ```
 
-You start at home. Hold W to cross the street and S to return. Open ?world=yard for the physics course.
+You start at home. Hold W to walk to SUNSTOP and S to return. Add `?world=yard` to the URL
+to load the physics course instead.
+
 The overlay in the top-left shows FPS, the renderer (WebGPU, or WebGL2 as a fallback), the in-game
 clock ticking one game minute per real second, cash, level, heat and the player's position. Add
 `?renderer=webgl` to the URL to force WebGL2.
@@ -50,7 +52,7 @@ Run from the repo root.
 | `pnpm format`        | Prettier write; `pnpm format:check` to verify                        |
 | `pnpm test`          | All Vitest unit tests                                                |
 | `pnpm test:coverage` | Unit tests with coverage (simulation must stay above 90% lines)      |
-| `pnpm test:e2e`      | Playwright: builds, serves, checks boot, walking and jumping         |
+| `pnpm test:e2e`      | Playwright checks startup, the street crossing and the yard jump     |
 | `pnpm check`         | Format check, lint, typecheck and tests in one go                    |
 
 Before the first `pnpm test:e2e`, install a browser once with

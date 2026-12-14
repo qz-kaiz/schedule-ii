@@ -196,8 +196,9 @@ describe('districts', () => {
 });
 
 describe('palette', () => {
-  it('has the seven doc colors as valid hex', () => {
-    expect(Object.keys(PALETTE)).toHaveLength(7);
+  it('has the seven design colors and a daytime sky in six-digit hex', () => {
+    expect(Object.keys(PALETTE)).toHaveLength(8);
+    expect(PALETTE.skyBlue.hex).toBe('#A9D7EB');
     for (const c of Object.values(PALETTE)) expect(c.hex).toMatch(/^#[0-9A-F]{6}$/);
     expect(PALETTE.midnightNavy.hex).toBe('#172437');
   });

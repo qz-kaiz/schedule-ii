@@ -42,13 +42,15 @@ fails lint.
 ```
 apps/client/src/
   engine/createGame.ts      builds the scene and runs one frame: simulation, player, camera, render
-  engine/physics.ts         loads Havok (WebAssembly) once; collision layers WORLD and PLAYER
+  engine/physics.ts         loads Havok (WebAssembly) once and defines collision layers
   player/input.ts           keyboard state from KEY_BINDINGS; queued presses for jump
   player/movement.ts        pure movement rules: acceleration, slopes, jump buffer, coyote time
   player/playerController.ts  Havok character controller stepped at a fixed 60 Hz
   player/avatar.ts          placeholder character mesh
   camera/cameraMath.ts      pure orbit, zoom, collision distance and avatar fade rules
-  camera/thirdPersonCamera.ts  mouse look, wheel zoom, raycast against WORLD
+  camera/thirdPersonCamera.ts  mouse look, wheel zoom and camera raycast
+  world/buildWorld.ts       static mesh batches, ground and independent collision boxes
+  world/starterStreet.ts    starter apartment, street and SUNSTOP exterior
   world/testYard.ts         grey-box course for tuning movement
 ```
 
@@ -67,10 +69,29 @@ apps/client/src/
   to the same foot clearance. Only a jump leaves the ground on purpose.
 - Staircases use an invisible ramp collider through the step edges. A capsule on real step
   geometry rocks on each edge and loses speed.
-- The camera casts a ray against the `WORLD` and `CAMERA_ONLY` layers, so it never collides with the player.
-  It snaps in at once when blocked and eases back out, and fades the avatar when very close.
+- The camera pulls in immediately when its ray hits an obstruction and eases back out when
+  the view clears. It fades the avatar at close range.
 - All tuning (speeds, jump height, slope limit, camera distances, FOV, bindings) lives in
   `packages/game-data/src/player.ts`.
+
+## World geometry and collision
+
+By default, `createGame` loads the starter street and spawns the player in the apartment.
+Use `?world=yard` for the physics course, or `?world=yard&renderer=webgl` to force WebGL2 there.
+
+Both maps call `buildWorld(scene, boxes, ground)`. Box sizes and center positions are in metres.
+The ground options specify the square's size, top height, Z center and optional texture.
+The builder merges visible boxes by material and shadow setting. Road paint and small trim
+receive shadows without casting them. Each solid box keeps an independent Havok body on a
+transform node so merging render meshes preserves the collision shapes.
+
+- `WORLD` blocks the player and the camera. Movement and step probes only query this layer.
+- `CAMERA_ONLY` keeps the camera out of large decorations and on the player's side of the
+  apartment doorway. Use `solid: 'camera'` for these boxes. Use `visible: false` for a hidden
+  collider, such as the single box spanning the striped awning.
+- `PLAYER` contains the character capsule. The camera ray ignores this layer.
+- Use `solid: false` for decoration that should never obstruct movement or the view ray.
+  The street's `trim` helper also disables shadow casting for these details.
 
 ## Money
 

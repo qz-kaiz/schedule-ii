@@ -54,7 +54,8 @@ export async function createGame(
 ): Promise<Game> {
   const scene = new Scene(engine);
   const yard = new URLSearchParams(window.location.search).get('world') === 'yard';
-  scene.clearColor = Color4.FromHexString(yard ? PALETTE.midnightNavy.hex + 'FF' : '#A9D7EBFF');
+  const sky = yard ? PALETTE.midnightNavy : PALETTE.skyBlue;
+  scene.clearColor = Color4.FromHexString(sky.hex + 'FF');
   const physics = await enablePhysics(scene);
 
   const shadows = addLights(scene);

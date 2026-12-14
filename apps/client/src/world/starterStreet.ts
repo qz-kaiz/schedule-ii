@@ -2,11 +2,10 @@ import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
-import { PALETTE } from '@schedule-ii/game-data';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import type { Scene } from '@babylonjs/core/scene';
-import type { PaletteKey } from '@schedule-ii/game-data';
+import { CAMERA_CONFIG, PALETTE, type PaletteKey } from '@schedule-ii/game-data';
 import { buildWorld, type BoxSpec } from './buildWorld';
 
 export const HOME_SPAWN = new Vector3(0, 0, -3.45);
@@ -20,9 +19,9 @@ function streetLayout(): BoxSpec[] {
     size: BoxSpec['size'],
     [x, y, z]: BoxSpec['at'],
     shade = 1,
-    solid = true,
+    options: Pick<BoxSpec, 'solid' | 'castsShadow'> = {},
   ) {
-    boxes.push({ name, color, size, at: [x, y + size[1] / 2, z], shade, solid });
+    boxes.push({ name, color, size, at: [x, y + size[1] / 2, z], shade, ...options });
   }
   function trim(
     name: string,
@@ -31,7 +30,12 @@ function streetLayout(): BoxSpec[] {
     at: BoxSpec['at'],
     shade = 1,
   ) {
-    place(name, color, size, at, shade, false);
+    place(name, color, size, at, shade, { solid: false, castsShadow: false });
+  }
+
+  // Large decorations stop the camera without changing the player's collision course.
+  function overhead(name: string, color: PaletteKey, size: BoxSpec['size'], at: BoxSpec['at']) {
+    place(name, color, size, at, 1, { solid: 'camera' });
   }
 
   // Two continuous sidewalk slabs. The asphalt sits 16 cm below both thresholds.
@@ -104,20 +108,43 @@ function streetLayout(): BoxSpec[] {
   trim('shopfront', 'midnightNavy', [9, 3, 0.08], [0, 0, 13.95], 1.6);
   for (const x of [-4.5, -2.8, -1, 1, 2.8, 4.5])
     trim('frame', 'warmIvory', [0.12, 3, 0.15], [x, 0, 13.9]);
-  for (let i = -7; i <= 7; i++)
-    trim('awning', i % 2 ? 'warmIvory' : 'goldenYellow', [0.65, 0.42, 1.45], [i * 0.65, 3, 13.3]);
-  trim('parapet', 'warmIvory', [10.3, 0.25, 8.3], [0, 5, 18]);
+  // One camera box across the stripes avoids gaps and duplicate bodies at their seams.
+  const stripeWidth = 0.65;
+  const stripes = 15;
+  const canopy = { y: 3, z: 13.3, height: 0.42, depth: 1.45 };
+  for (let i = 0; i < stripes; i++) {
+    const x = (i - (stripes - 1) / 2) * stripeWidth;
+    place(
+      'stripe',
+      i % 2 ? 'goldenYellow' : 'warmIvory',
+      [stripeWidth, canopy.height, canopy.depth],
+      [x, canopy.y, canopy.z],
+      1,
+      { solid: false },
+    );
+  }
+  // Allow for the top of the view when the center ray just grazes the underside.
+  const clearance = CAMERA_CONFIG.collisionPadding;
+  boxes.push({
+    name: 'awning',
+    color: 'warmIvory',
+    visible: false,
+    solid: 'camera',
+    size: [stripeWidth * stripes, canopy.height + clearance, canopy.depth],
+    at: [0, canopy.y + (canopy.height - clearance) / 2, canopy.z],
+  });
+  overhead('parapet', 'warmIvory', [10.3, 0.25, 8.3], [0, 5, 18]);
   for (const side of [-1, 1]) {
     for (const z of [1.5, 12.5]) {
       for (const offset of [7, 17]) {
         const x = offset * side;
         place('trunk', 'sunsetOrange', [0.46, 3.4, 0.46], [x, 0, z], 0.42);
         place('crown', 'emerald', [3.2, 2.3, 3.2], [x, 3.4, z], 0.78);
-        trim('leaves', 'emerald', [2.45, 1.05, 2.45], [x + 0.2, 5.7, z]);
+        overhead('leaves', 'emerald', [2.45, 1.05, 2.45], [x + 0.2, 5.7, z]);
       }
       place('lamp', 'midnightNavy', [0.16, 4.2, 0.16], [side * 4, 0, z]);
-      trim('lantern', 'goldenYellow', [0.46, 0.68, 0.46], [side * 4, 4.2, z]);
-      trim('cap', 'midnightNavy', [0.58, 0.1, 0.58], [side * 4, 4.88, z]);
+      overhead('lantern', 'goldenYellow', [0.46, 0.68, 0.46], [side * 4, 4.2, z]);
+      overhead('cap', 'midnightNavy', [0.58, 0.1, 0.58], [side * 4, 4.88, z]);
     }
     for (const [z, height] of [
       [-4, 8],
@@ -157,6 +184,11 @@ function streetLayout(): BoxSpec[] {
   return boxes;
 }
 
+/** Static geometry and physics, also used by the headless Havok tests. */
+export function buildStreetGeometry(scene: Scene) {
+  return buildWorld(scene, streetLayout(), { size: 44, top: -0.16, centerZ: 7 });
+}
+
 export function createStarterStreet(scene: Scene) {
   // Give the shop a readable landmark even when the facade is in shade.
   const sign = CreatePlane('market-sign', { width: 4.8, height: 1.2 }, scene);
@@ -185,7 +217,7 @@ export function createStarterStreet(scene: Scene) {
   light.diffuse = Color3.FromHexString(PALETTE.warmIvory.hex);
   light.intensity = 0.86;
   light.range = 6;
-  const world = buildWorld(scene, streetLayout(), 44, -0.16, 7);
+  const world = buildStreetGeometry(scene);
   return {
     ...world,
     dispose() {

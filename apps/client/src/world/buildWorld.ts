@@ -1,9 +1,10 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-
-import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate';
 import { PhysicsShapeType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin';
 import type { Scene } from '@babylonjs/core/scene';
@@ -23,7 +24,9 @@ export interface BoxSpec {
   shade?: number;
   /** Rendered. Default true; false makes an invisible collider. */
   visible?: boolean;
-  /** Collides. Default true; false makes decoration only. */
+  /** Small surface details receive shadows but can opt out of the shadow pass. */
+  castsShadow?: boolean;
+  /** True blocks the player and camera. 'camera' only blocks the view ray. */
   solid?: boolean | 'camera';
 }
 
@@ -34,21 +37,25 @@ export interface StaticWorld {
   dispose(): void;
 }
 
-function addStatic(mesh: Mesh, scene: Scene, cameraOnly = false): PhysicsAggregate {
-  const aggregate = new PhysicsAggregate(mesh, PhysicsShapeType.BOX, { mass: 0 }, scene);
-  aggregate.shape.filterMembershipMask = cameraOnly
-    ? COLLISION_LAYER.CAMERA_ONLY
-    : COLLISION_LAYER.WORLD;
+interface GroundOptions {
+  size: number;
+  top: number;
+  centerZ: number;
+  texture?: DynamicTexture;
+}
+
+function addStatic(node: TransformNode, scene: Scene, spec?: BoxSpec): PhysicsAggregate {
+  const options = spec ? { mass: 0, extents: new Vector3(...spec.size) } : { mass: 0 };
+  const aggregate = new PhysicsAggregate(node, PhysicsShapeType.BOX, options, scene);
+  aggregate.shape.filterMembershipMask =
+    spec?.solid === 'camera' ? COLLISION_LAYER.CAMERA_ONLY : COLLISION_LAYER.WORLD;
   return aggregate;
 }
 
 export function buildWorld(
   scene: Scene,
   boxes: BoxSpec[],
-  size: number,
-  top: number,
-  centerZ: number,
-  texture?: DynamicTexture,
+  { size, top, centerZ, texture }: GroundOptions,
 ): StaticWorld {
   const disposables: { dispose(): void }[] = [];
   const materials = new Map<string, StandardMaterial>();
@@ -76,21 +83,39 @@ export function buildWorld(
   ground.receiveShadows = true;
   disposables.push(ground, groundMat, addStatic(ground, scene));
 
-  const shadowCasters: Mesh[] = [];
+  // Keep Havok bodies independent of render geometry. Merging disposes the source meshes.
+  const casters = new Map<StandardMaterial, Mesh[]>();
+  const details = new Map<StandardMaterial, Mesh[]>();
   for (const spec of boxes) {
+    const tilt = degToRad(spec.tiltX ?? 0);
+    if (spec.solid !== false) {
+      const node = new TransformNode(spec.name, scene);
+      node.position.set(...spec.at);
+      node.rotation.x = tilt;
+      disposables.push(node, addStatic(node, scene, spec));
+    }
+    if (spec.visible === false) continue;
     const [width, height, depth] = spec.size;
     const mesh = CreateBox(spec.name, { width, height, depth }, scene);
     mesh.position.set(...spec.at);
-    if (spec.tiltX) mesh.rotation.x = degToRad(spec.tiltX);
-    disposables.push(mesh);
-    if (spec.visible === false) {
-      mesh.isVisible = false;
-    } else {
-      mesh.material = material(spec.color, spec.shade);
+    mesh.rotation.x = tilt;
+    const batches = spec.castsShadow === false ? details : casters;
+    const mat = material(spec.color, spec.shade);
+    const batch = batches.get(mat);
+    if (batch) batch.push(mesh);
+    else batches.set(mat, [mesh]);
+  }
+
+  const shadowCasters: Mesh[] = [];
+  for (const batches of [casters, details]) {
+    for (const [mat, meshes] of batches) {
+      const mesh = meshes.length === 1 ? meshes[0] : Mesh.MergeMeshes(meshes, true, true);
+      if (!mesh) throw new Error('Failed to batch ' + mat.name);
+      mesh.material = mat;
       mesh.receiveShadows = true;
-      shadowCasters.push(mesh);
+      disposables.push(mesh);
+      if (batches === casters) shadowCasters.push(mesh);
     }
-    if (spec.solid !== false) disposables.push(addStatic(mesh, scene, spec.solid === 'camera'));
   }
 
   return {

@@ -66,6 +66,10 @@ describe('resolveDistance', () => {
 });
 
 describe('avatarOpacity', () => {
+  it('keeps the view clear when the doorway holds the camera just behind the player', () => {
+    expect(avatarOpacity(1.2, CAMERA_CONFIG)).toBe(0);
+  });
+
   it('fades the avatar as the camera closes in', () => {
     expect(avatarOpacity(CAMERA_CONFIG.minDistance, CAMERA_CONFIG)).toBe(1);
     expect(avatarOpacity(CAMERA_CONFIG.fadeEnd, CAMERA_CONFIG)).toBe(0);

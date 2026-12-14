@@ -5,8 +5,9 @@ import type { Scene } from '@babylonjs/core/scene';
 import { PALETTE, PLAYER_CONFIG } from '@schedule-ii/game-data';
 import { degToRad } from '@schedule-ii/shared';
 import { buildWorld, type BoxSpec } from './buildWorld';
+
 /**
- * A movement test course until the starter neighborhood (phase 3) replaces it. Each feature
+ * Movement test course available at ?world=yard. Each feature
  * exercises one rule: a curb under the step height, a ledge that needs a jump, stairs, a walkable
  * ramp, a ramp too steep to climb, crates, and a tall wall to back the camera into.
  */
@@ -141,5 +142,10 @@ function checkerTexture(scene: Scene): DynamicTexture {
 }
 
 export function createTestYard(scene: Scene) {
-  return buildWorld(scene, layout(), YARD_SIZE, 0, 0, checkerTexture(scene));
+  return buildWorld(scene, layout(), {
+    size: YARD_SIZE,
+    top: 0,
+    centerZ: 0,
+    texture: checkerTexture(scene),
+  });
 }

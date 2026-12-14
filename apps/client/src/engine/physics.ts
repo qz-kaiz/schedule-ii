@@ -6,15 +6,14 @@ import HavokPhysics from '@babylonjs/havok';
 import havokWasmUrl from '@babylonjs/havok/lib/esm/HavokPhysics.wasm?url';
 import { PLAYER_CONFIG } from '@schedule-ii/game-data';
 
-/**
- * Collision layers, as Havok membership/collide-with bit masks. The camera only tests WORLD, so
- * the player's own capsule never blocks the view.
- */
+/** Havok layer membership. Only WORLD blocks player movement and step probes. */
 export const COLLISION_LAYER = {
   WORLD: 1 << 0,
   PLAYER: 1 << 1,
   CAMERA_ONLY: 1 << 2,
 } as const;
+
+export const CAMERA_MASK = COLLISION_LAYER.WORLD | COLLISION_LAYER.CAMERA_ONLY;
 
 let havok: Promise<unknown> | undefined;
 
