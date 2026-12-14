@@ -60,9 +60,11 @@ apps/client/src/
 - Movement is camera-relative. Jump presses are buffered (120 ms) and allowed briefly after
   walking off an edge (coyote time, 100 ms). In the air the player keeps momentum and has
   limited control.
-- Steps up to `maxStepHeight` are climbed by probing the ground ahead and lifting the capsule;
-  small drops and slope crests snap back to the ground, and landings settle to the same foot
-  clearance. Only a jump leaves the ground on purpose.
+- Steps up to `maxStepHeight` are climbed by our own step assist: a row of short downward rays
+  maps the ground ahead, and a riser that rises above the ground's own slope onto a flat top is
+  a step. Ramps, crests and walls are left to Havok. During the climb the character glides flat
+  over the step's edge. Small drops and slope crests snap back to the ground, and landings ease
+  to the same foot clearance. Only a jump leaves the ground on purpose.
 - Staircases use an invisible ramp collider through the step edges. A capsule on real step
   geometry rocks on each edge and loses speed.
 - The camera casts a ray against the `WORLD` layer only, so it never collides with the player.

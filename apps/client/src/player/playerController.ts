@@ -18,13 +18,12 @@ import {
   STEP_TOP_MIN_NORMAL_Y,
   cameraRelativeDirection,
   nextVelocity,
-  planeRise,
   settleDistance,
   snapDownDistance,
   stepJump,
-  stepUpHeight,
+  stepUpFromProfile,
   yawOf,
-  type GroundProbe,
+  type GroundHit,
   type JumpTimers,
 } from './movement';
 
@@ -44,8 +43,15 @@ const GRAVITY = new Vector3(0, -PLAYER_CONFIG.gravity, 0);
 const KILL_PLANE_Y = -50;
 /** How far ahead of the capsule's edge to look for a step. */
 const STEP_LOOKAHEAD = 0.08;
-/** Clearance kept under the feet after a step assist, so the capsule never starts embedded. */
-const STEP_CLEARANCE = 0.02;
+/**
+ * Extra clearance over the controller's keepDistance after a step-up. Lifting any lower lets
+ * the capsule's rounded bottom brush the step's edge, and the solver then pushes it up and
+ * slows it while it keeps its distance.
+ */
+const STEP_CLEARANCE_MARGIN = 0.01;
+/** Distance between the downward rays that map the ground ahead for steps. */
+const STEP_PROFILE_SPACING = 0.1;
+const MAX_SLOPE_TAN = Math.tan(degToRad(PLAYER_CONFIG.maxSlopeDegrees));
 /** Minimum ground speed before steps are climbed, so standing still at a curb doesn't hop. */
 const STEP_MIN_SPEED = 0.3;
 /**
@@ -54,6 +60,9 @@ const STEP_MIN_SPEED = 0.3;
  */
 const STEP_HOVER_STEPS = Math.round(0.25 * PLAYER_CONFIG.fixedStepHz);
 const UP_NORMAL = { x: 0, y: 1, z: 0 };
+const UP = Vector3.Up();
+/** Fastest a supported character settles toward its resting clearance: 1.2 m/s. */
+const SETTLE_MAX_PER_STEP = 0.02;
 
 /**
  * The player character: a Havok capsule controller stepped at a fixed rate, with the avatar drawn
@@ -152,7 +161,10 @@ export class PlayerController {
     // as climbing a step, doesn't count: only a jump makes the character airborne on its own.
     const supported = surface.supportedState === CharacterSupportedState.SUPPORTED;
     this.grounded = supported && !this.rising;
-    if (supported) this.stepHover = 0;
+    // A step-up glide lasts until the character stands on the step's flat top. Touching the
+    // step's edge on the way counts as support to Havok, but it isn't somewhere to stand.
+    const onFlat = surface.averageSurfaceNormal.y >= STEP_TOP_MIN_NORMAL_Y;
+    if (supported && onFlat) this.stepHover = 0;
     else if (this.stepHover > 0) this.stepHover -= 1;
     const steppingUp = this.stepHover > 0;
     // Walked off a small ledge (down stairs, off a curb) or over a crest with upward speed left
@@ -164,9 +176,7 @@ export class PlayerController {
     }
     // Havok reports support anywhere within its contact tolerance, so a landing can stop above
     // the floor. Rest the feet at the same clearance every time.
-    if (this.grounded && !steppingUp && surface.averageSurfaceNormal.y >= STEP_TOP_MIN_NORMAL_Y) {
-      this.settle();
-    }
+    if (this.grounded && !steppingUp && onFlat) this.settle();
 
     const jump = stepJump(
       this.jumpTimers,
@@ -203,11 +213,12 @@ export class PlayerController {
       next.z += carried.z;
     }
     // Step up while walking on the ground, and keep climbing a staircase mid-step.
-    if ((this.grounded || steppingUp) && !jump.jump) {
-      this.stepUp(next.x, next.z, steppingUp ? UP_NORMAL : surface.averageSurfaceNormal);
-    }
+    if ((this.grounded || steppingUp) && !jump.jump) this.stepUp(next.x, next.z);
     controller.setVelocity(new Vector3(next.x, next.y, next.z));
-    controller.integrate(DT, surface, GRAVITY);
+    // Havok slides a supported character along its support surface. Mid step-up that surface is
+    // the step's edge, which would turn walking forward into climbing, so glide over it flat.
+    const glide = steppingUp && this.stepHover > 0;
+    controller.integrate(DT, glide ? { ...surface, averageSurfaceNormal: UP } : surface, GRAVITY);
     this.wasGrounded = this.grounded && !jump.jump;
 
     const direction = cameraRelativeDirection(intent, this.cameraYaw);
@@ -225,16 +236,16 @@ export class PlayerController {
   }
 
   /** Casts straight down at (x, z) between two heights against the world. */
-  private probeDown(x: number, z: number, fromY: number, toY: number): GroundProbe | null {
+  private probeDown(x: number, z: number, fromY: number, toY: number): GroundHit | null {
     this.rayFrom.set(x, fromY, z);
     this.rayTo.set(x, toY, z);
     this.ray.reset();
     this.physics.raycast(this.rayFrom, this.rayTo, this.ray, {
       collideWith: COLLISION_LAYER.WORLD,
     });
-    return this.ray.hasHit
-      ? { y: this.ray.hitPointWorld.y, normalY: this.ray.hitNormalWorld.y }
-      : null;
+    if (!this.ray.hasHit) return null;
+    const n = this.ray.hitNormalWorld;
+    return { y: this.ray.hitPointWorld.y, normalY: n.y, normal: { x: n.x, y: n.y, z: n.z } };
   }
 
   /**
@@ -242,26 +253,35 @@ export class PlayerController {
    * speed with a 60 Hz step (its forward sweep is too short for the rounded capsule to land), so
    * this checks the ground in front and raises the capsule onto a flat top within step height.
    */
-  private stepUp(vx: number, vz: number, ground: { x: number; y: number; z: number }): void {
+  private stepUp(vx: number, vz: number): void {
     const speed = Math.hypot(vx, vz);
     if (speed < STEP_MIN_SPEED) return;
+    const direction = { x: vx / speed, z: vz / speed };
     const reach = PLAYER_CONFIG.capsuleRadius + STEP_LOOKAHEAD + speed * DT;
-    const dx = (vx / speed) * reach;
-    const dz = (vz / speed) * reach;
+    const samples = Math.ceil(reach / STEP_PROFILE_SPACING);
+    // Walkable slopes can carry the ground this far above or below the feet within reach.
+    const slopeRange = samples * STEP_PROFILE_SPACING * MAX_SLOPE_TAN;
     const position = this.controller.getPosition();
     const foot = this.footY();
-    const probe = this.probeDown(
-      position.x + dx,
-      position.z + dz,
-      foot + PLAYER_CONFIG.maxStepHeight + 0.05,
-      foot - 0.05,
-    );
-    const rise = stepUpHeight(foot, probe, PLAYER_CONFIG, planeRise(ground, dx, dz));
+    const profile: (GroundHit | null)[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const d = i * STEP_PROFILE_SPACING;
+      profile.push(
+        this.probeDown(
+          position.x + direction.x * d,
+          position.z + direction.z * d,
+          foot + PLAYER_CONFIG.maxStepHeight + slopeRange + 0.05,
+          foot - slopeRange - 0.05,
+        ),
+      );
+    }
+    const rise = stepUpFromProfile(foot, profile, direction, STEP_PROFILE_SPACING, PLAYER_CONFIG);
     if (rise === null) return;
     // Don't lift into a ceiling.
     const head = position.y + PLAYER_CONFIG.capsuleHeight / 2;
-    if (this.probeUp(position.x, position.z, head, head + rise + STEP_CLEARANCE)) return;
-    this.controller.setPosition(position.add(new Vector3(0, rise + STEP_CLEARANCE, 0)));
+    const lift = rise + this.controller.keepDistance + STEP_CLEARANCE_MARGIN;
+    if (this.probeUp(position.x, position.z, head, head + lift)) return;
+    this.controller.setPosition(position.add(new Vector3(0, lift, 0)));
     this.stepHover = STEP_HOVER_STEPS;
   }
 
@@ -276,8 +296,10 @@ export class PlayerController {
       foot - PLAYER_CONFIG.maxStepHeight - 0.05,
     );
     const drop = snapDownDistance(foot, probe, PLAYER_CONFIG);
-    if (drop === null || drop <= STEP_CLEARANCE) return false;
-    this.controller.setPosition(position.subtract(new Vector3(0, drop - STEP_CLEARANCE, 0)));
+    // Land at the controller's own clearance, as settle() does.
+    const { keepDistance } = this.controller;
+    if (drop === null || drop <= keepDistance) return false;
+    this.controller.setPosition(position.subtract(new Vector3(0, drop - keepDistance, 0)));
     return true;
   }
 
@@ -294,7 +316,12 @@ export class PlayerController {
       keepDistance,
       keepDistance + keepContactTolerance + 0.01,
     );
-    if (drop !== null) this.controller.setPosition(position.subtract(new Vector3(0, drop, 0)));
+    // Ease down over a few steps rather than popping: a climb can leave the feet a few
+    // centimetres high, at the edge of Havok's support range.
+    if (drop !== null) {
+      const step = Math.min(drop, SETTLE_MAX_PER_STEP);
+      this.controller.setPosition(position.subtract(new Vector3(0, step, 0)));
+    }
   }
 
   private probeUp(x: number, z: number, fromY: number, toY: number): boolean {
