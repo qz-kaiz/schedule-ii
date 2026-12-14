@@ -226,19 +226,35 @@ describe('review regressions', () => {
     expect(sim.state.heat).toMatchObject({ value: 0, decayCarry: 0 });
   });
 
-  it('migrates a version-1 carry as decay owed, not extra heat', () => {
-    // Version 1 stored 99.5 with 0.333333 millionths of decay still owed: true heat just under it.
-    const sim = new Simulation({
-      ticksPerSecond: 6,
-      state: v1Snapshot({ value: 99.5, decayCarry: 0.333333 }),
-    });
+  it('drops an ambiguous version-1 carry without moving a bust', () => {
+    // A dev build stored heat above the value: 99.999999 + 0.5 millionths. +0.000001 is a true
+    // 100.0000005, so it must bust after migration exactly as it would have before.
+    const sim = new Simulation({ state: v1Snapshot({ value: 99.999999, decayCarry: 0.5 }) });
     expect(sim.state.version).toBe(2);
-    expect(sim.state.heat.value).toBe(99.499999);
-    sim.dispatch({ type: 'add-item', itemId: 'backyard-blue', quantity: 1, quality: 50 });
-    sim.dispatch({ type: 'sell-product', productId: 'backyard-blue', quantity: 1 }); // +0.5 heat
-    expect(sim.state.heat.timesBusted).toBe(0);
-    expect(sim.state.wallet.cash).toBeGreaterThan(new Simulation().state.wallet.cash);
+    expect(sim.state.heat).toMatchObject({ value: 99.999999, decayCarry: 0 });
+    sim.dispatch({ type: 'add-heat', amount: 0.000001 });
+    expect(sim.state.heat.timesBusted).toBe(1);
+
+    // Just under the line it must not bust.
+    const below = new Simulation({ state: v1Snapshot({ value: 99.499999, decayCarry: 0.5 }) });
+    below.dispatch({ type: 'add-heat', amount: 0.5 });
+    expect(below.state.heat.timesBusted).toBe(0);
   });
+
+  it.each([0.9999995, 0.99999999, 1 - Number.EPSILON])(
+    'never rounds a version-2 carry of %s at 99.999999 into the busted tier',
+    (decayCarry) => {
+      const state = new Simulation().snapshot();
+      state.heat.value = 99.999999;
+      state.heat.decayCarry = decayCarry;
+      const sim = new Simulation({ state });
+      expect(sim.state.heat.value).toBe(99.999999);
+      expect(sim.state.heat.tierId).toBe('critical');
+      for (let tick = 0; tick < 40; tick++) sim.step();
+      expect(sim.state.heat.value).toBeLessThan(99.9);
+      expect(sim.state.heat.timesBusted).toBe(0);
+    },
+  );
 
   it.each([99.99999999999999, 99.9999999, 100 - Number.EPSILON * 64])(
     'never loads %s heat into the busted tier',
