@@ -45,17 +45,42 @@ function setHeatUnits(state: GameState, units: number, emit: Emit): void {
   commitHeat(state, next, emit, true);
 }
 
-/** Raises heat. Reaching 100 busts the player immediately. */
+/**
+ * Raises heat. Reaching 100 busts the player immediately.
+ *
+ * The stored value runs up to one unit high while decay is owed (see `decayHeat`), so the bust
+ * check subtracts the carry: heat that is truly just under 100 must not bust, and stops one unit
+ * short of 100 rather than showing the busted tier.
+ */
 export function addHeat(state: GameState, amount: number, emit: Emit): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
-  setHeatUnits(state, toUnits(state.heat.value) + toUnits(amount), emit);
-  if (toUnits(state.heat.value) >= MAX_UNITS) bust(state, emit);
+  const raw = toUnits(state.heat.value) + toUnits(amount);
+  // The epsilon absorbs float noise in the carry, which is far below one unit.
+  if (raw - state.heat.decayCarry >= MAX_UNITS - 1e-6) {
+    setHeatUnits(state, MAX_UNITS, emit);
+    bust(state, emit);
+    return;
+  }
+  if (raw >= MAX_UNITS) state.heat.decayCarry = 0;
+  setHeatUnits(state, Math.min(raw, MAX_UNITS - 1), emit);
 }
 
 /** Lowers heat, e.g. from laying low or bribes. */
 export function reduceHeat(state: GameState, amount: number, emit: Emit): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
   setHeatUnits(state, toUnits(state.heat.value) - toUnits(amount), emit);
+}
+
+/**
+ * Repairs heat fields in a loaded state: snapshots from before fixed-point heat have no carry
+ * (which would make decay NaN) and may hold values between millionths.
+ */
+export function normalizeHeatState(state: GameState): void {
+  const { heat } = state;
+  const carry: unknown = heat.decayCarry;
+  heat.decayCarry = typeof carry === 'number' && carry >= 0 && carry < 1 ? carry : 0;
+  heat.value = clampUnits(toUnits(Number.isFinite(heat.value) ? heat.value : 0)) / HEAT_SCALE;
+  heat.tierId = getHeatTier(heat.value).id;
 }
 
 /**

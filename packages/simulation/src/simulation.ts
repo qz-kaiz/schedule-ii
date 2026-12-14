@@ -10,7 +10,7 @@ import {
   type InitialStateOptions,
 } from './state';
 import { gameSecondsPerTick, setClock } from './systems/clock';
-import { decayHeat, updateLockout } from './systems/heat';
+import { decayHeat, normalizeHeatState, updateLockout } from './systems/heat';
 
 export interface SimulationOptions extends InitialStateOptions {
   /** Resume from a saved state instead of starting fresh. */
@@ -121,5 +121,8 @@ function cloneState(state: GameState): GameState {
   }
   // State is plain JSON by design, so a JSON round trip is a complete deep copy and also
   // catches anything non-serializable sneaking in.
-  return JSON.parse(JSON.stringify(state)) as GameState;
+  const copy = JSON.parse(JSON.stringify(state)) as GameState;
+  // Fill in fields that older version-1 snapshots lack.
+  normalizeHeatState(copy);
+  return copy;
 }
