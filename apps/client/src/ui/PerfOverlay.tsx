@@ -1,12 +1,12 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import type { Simulation } from '@schedule-ii/simulation';
 import { useEffect, useState } from 'react';
-import type { RenderBackend } from '../engine/createEngine';
 import { formatFps, readHud, type HudSnapshot } from '../engine/hud';
 
 interface PerfOverlayProps {
   engine: AbstractEngine | null;
-  backend: RenderBackend | null;
+  /** Renderer name, or a status such as 'starting…' while it boots. */
+  backend: string;
   simulation: Simulation;
 }
 
@@ -31,8 +31,7 @@ export function PerfOverlay({ engine, backend, simulation }: PerfOverlayProps) {
         <span className="label">FPS</span> <strong data-testid="fps">{fps}</strong>
       </div>
       <div>
-        <span className="label">Renderer</span>{' '}
-        <span data-testid="backend">{backend ?? 'starting…'}</span>
+        <span className="label">Renderer</span> <span data-testid="backend">{backend}</span>
       </div>
       <div>
         <span className="label">Day {hud.day}</span> <span data-testid="clock">{hud.clock}</span>

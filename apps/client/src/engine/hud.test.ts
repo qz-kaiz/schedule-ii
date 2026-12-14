@@ -16,6 +16,17 @@ describe('readHud', () => {
     });
   });
 
+  it('floors heat so the display never shows a threshold not yet reached', () => {
+    const sim = new Simulation();
+    const state = sim.snapshot();
+    state.heat.value = 99.5;
+    sim.load(state);
+    expect(readHud(sim.state).heat).toBe(99);
+    state.heat.value = 19.98;
+    sim.load(state);
+    expect(readHud(sim.state).heat).toBe(19);
+  });
+
   it('formats fps', () => {
     expect(formatFps(59.6)).toBe('60');
     expect(formatFps(Number.POSITIVE_INFINITY)).toBe('–');

@@ -26,7 +26,8 @@ export function readHud(state: DeepReadonly<GameState>): HudSnapshot {
     cash: formatMoney(state.wallet.cash),
     level: state.progression.level,
     levelProgress: levelProgress(state),
-    heat: Math.round(state.heat.value),
+    // Floor like getHeatTier does, so 99.5 never reads as the 100 that busts the player.
+    heat: Math.floor(state.heat.value),
     heatTier: state.heat.tierId,
   };
 }
