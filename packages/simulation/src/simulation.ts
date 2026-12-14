@@ -9,7 +9,7 @@ import {
   type GameState,
   type InitialStateOptions,
 } from './state';
-import { advanceClock, gameSecondsPerTick } from './systems/clock';
+import { gameSecondsPerTick, setClock } from './systems/clock';
 import { decayHeat, updateLockout } from './systems/heat';
 
 export interface SimulationOptions extends InitialStateOptions {
@@ -29,6 +29,12 @@ export class Simulation {
   private readonly loop: FixedTickLoop;
   private readonly listeners = new Set<SimEventListener>();
   private current: GameState;
+  /**
+   * Game time is derived as `clockBase + ticksSinceBase * secondsPerTick` rather than by adding a
+   * fractional step every tick, so rates like 7 Hz don't drift past clock boundaries.
+   */
+  private clockBase = 0;
+  private ticksSinceBase = 0;
 
   constructor(options: SimulationOptions = {}) {
     this.ticksPerSecond = options.ticksPerSecond ?? SIMULATION_CONFIG.ticksPerSecond;
@@ -38,6 +44,7 @@ export class Simulation {
       ticksPerSecond: this.ticksPerSecond,
       maxTicksPerAdvance: options.maxTicksPerAdvance ?? SIMULATION_CONFIG.maxTicksPerAdvance,
     });
+    this.rebaseClock();
   }
 
   /** Read-only view of the live state. */
@@ -55,7 +62,10 @@ export class Simulation {
     const state = this.current;
     const emit = this.emitter();
     state.tick += 1;
-    advanceClock(state, this.secondsPerTick, emit);
+    // If something else moved the clock (a load, or a future time-skip command), count from there.
+    if (state.clock.gameSeconds !== this.expectedClock()) this.rebaseClock();
+    this.ticksSinceBase += 1;
+    setClock(state, this.expectedClock(), emit);
     decayHeat(state, this.secondsPerTick, emit);
     updateLockout(state, emit);
   }
@@ -84,6 +94,16 @@ export class Simulation {
   load(state: GameState): void {
     this.current = cloneState(state);
     this.loop.reset();
+    this.rebaseClock();
+  }
+
+  private rebaseClock(): void {
+    this.clockBase = this.current.clock.gameSeconds;
+    this.ticksSinceBase = 0;
+  }
+
+  private expectedClock(): number {
+    return this.clockBase + this.ticksSinceBase * this.secondsPerTick;
   }
 
   private emitter(): Emit {

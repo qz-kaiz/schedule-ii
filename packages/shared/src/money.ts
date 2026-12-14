@@ -6,7 +6,11 @@ export type Cents = number;
 
 /** Converts a dollar amount (may be fractional) to integer cents, rounding half away from zero. */
 export function dollarsToCents(dollars: number): Cents {
-  const cents = Math.round(Math.abs(dollars) * 100);
+  // `1.005 * 100` is 100.49999999999999 in binary floating point. Trimming to 15 significant
+  // digits (the precision a double reliably holds) restores 100.5 before rounding. Past 1e15
+  // cents that trim would drop whole cents, and there are no fractions left to fix anyway.
+  const raw = Math.abs(dollars) * 100;
+  const cents = Math.round(raw < 1e15 ? Number(raw.toPrecision(15)) : raw);
   return dollars < 0 ? -cents : cents;
 }
 

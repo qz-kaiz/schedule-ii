@@ -47,9 +47,12 @@ export class FixedTickLoop {
       ticks++;
     }
 
+    // Drop whole ticks the cap didn't allow, using the same tolerance as the loop above.
+    // Otherwise a nearly-full tick survives and runs on the next, empty advance.
     let droppedMs = 0;
-    if (this.accumulatorMs + epsilon >= this.tickMs) {
-      droppedMs = this.accumulatorMs - (this.accumulatorMs % this.tickMs);
+    const excessTicks = Math.floor((this.accumulatorMs + epsilon) / this.tickMs);
+    if (excessTicks > 0) {
+      droppedMs = excessTicks * this.tickMs;
       this.accumulatorMs -= droppedMs;
     }
     if (this.accumulatorMs < 0) this.accumulatorMs = 0;

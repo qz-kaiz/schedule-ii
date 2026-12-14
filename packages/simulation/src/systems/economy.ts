@@ -10,7 +10,7 @@ import {
   type Result,
 } from '@schedule-ii/shared';
 import type { Emit } from '../events';
-import type { GameState, TransactionReason } from '../state';
+import type { DeepReadonly, GameState, TransactionReason } from '../state';
 
 export type WalletError = 'invalid-amount' | 'insufficient-funds';
 
@@ -41,7 +41,7 @@ function record(
   emit({ type: 'wallet:changed', delta: amount, cash: wallet.cash, reason });
 }
 
-export function canAfford(state: GameState, amount: Cents): boolean {
+export function canAfford(state: DeepReadonly<GameState>, amount: Cents): boolean {
   return state.wallet.cash >= amount;
 }
 

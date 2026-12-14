@@ -4,7 +4,7 @@ import type { Emit } from './events';
 import type { GameState, TransactionReason } from './state';
 import { earn, spend, unitSalePrice } from './systems/economy';
 import { addHeat, isBusinessLocked, reduceHeat } from './systems/heat';
-import { addItem, removeItem } from './systems/inventory';
+import { addItem, planRemoval, removeItem } from './systems/inventory';
 import { gainXp } from './systems/progression';
 
 /**
@@ -32,6 +32,7 @@ export type CommandError =
   | 'invalid-amount'
   | 'insufficient-funds'
   | 'invalid-quantity'
+  | 'invalid-quality'
   | 'inventory-full'
   | 'insufficient-items'
   | 'unknown-product'
@@ -82,22 +83,27 @@ function sellProduct(
 ): Result<SaleReceipt, CommandError> {
   if (!isProductId(command.productId)) return err('unknown-product');
   if (isBusinessLocked(state)) return err('business-locked');
-  const removed = removeItem(
-    state,
-    command.productId,
-    command.quantity,
-    emit,
-    command.minQuality ?? 0,
-  );
-  if (!removed.ok) return removed;
+  const demand = command.demand ?? 1;
+  // Zero demand is allowed (goods sell for nothing); NaN, negatives and infinities are not.
+  if (!Number.isFinite(demand) || demand < 0) return err('invalid-amount');
+  const minQuality = command.minQuality ?? 0;
 
-  const product = getProduct(command.productId);
-  const revenue = removed.value.reduce(
-    (sum, part) =>
-      sum + unitSalePrice(command.productId, part.quality, command.demand ?? 1) * part.quantity,
+  // Price the sale before touching inventory, so a sale that can't be paid changes nothing.
+  const plan = planRemoval(state, command.productId, command.quantity, minQuality);
+  if (!plan.ok) return plan;
+  const revenue = plan.value.reduce(
+    (sum, part) => sum + unitSalePrice(command.productId, part.quality, demand) * part.quantity,
     0,
   );
-  if (revenue > 0) earn(state, revenue, 'sale', emit, `${command.quantity}× ${product.name}`);
+  if (!Number.isSafeInteger(revenue) || revenue < 0) return err('invalid-amount');
+
+  const product = getProduct(command.productId);
+  const removed = removeItem(state, command.productId, command.quantity, emit, minQuality);
+  if (!removed.ok) return removed;
+  if (revenue > 0) {
+    const paid = earn(state, revenue, 'sale', emit, `${command.quantity}× ${product.name}`);
+    if (!paid.ok) return paid;
+  }
   const xp = product.xpPerUnit * command.quantity;
   gainXp(state, xp, emit);
   const heat = product.heatPerUnit * command.quantity;

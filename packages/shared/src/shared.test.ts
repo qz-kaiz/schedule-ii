@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SeededRng,
+  snap,
   assertFinite,
   assertNonNegativeInteger,
   centsToDollars,
@@ -18,6 +19,12 @@ describe('math', () => {
     expect(clamp(-1, 0, 10)).toBe(0);
     expect(clamp(11, 0, 10)).toBe(10);
     expect(() => clamp(1, 2, 0)).toThrow(RangeError);
+  });
+
+  it('snaps away float noise', () => {
+    expect(snap(99.99999999999999)).toBe(100);
+    expect(snap(0.1 + 0.2)).toBe(0.3);
+    expect(snap(1.23456789, 2)).toBe(1.23);
   });
 
   it('lerps', () => {
@@ -38,6 +45,10 @@ describe('money', () => {
     expect(dollarsToCents(25)).toBe(2500);
     expect(dollarsToCents(0.105)).toBe(11);
     expect(dollarsToCents(-1.5)).toBe(-150);
+    // Binary floats store 1.005 as 1.00499999…; half-cents must still round away from zero.
+    expect(dollarsToCents(1.005)).toBe(101);
+    expect(dollarsToCents(-1.005)).toBe(-101);
+    expect(dollarsToCents(1.0049)).toBe(100);
     expect(centsToDollars(2550)).toBe(25.5);
   });
 

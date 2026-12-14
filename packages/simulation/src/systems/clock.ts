@@ -1,4 +1,5 @@
 import { CLOCK_CONFIG } from '@schedule-ii/game-data';
+import { snap } from '@schedule-ii/shared';
 import type { Emit } from '../events';
 import type { GameState } from '../state';
 
@@ -24,7 +25,20 @@ export function phaseForHour(hour: number): DayPhase {
   return 'dusk';
 }
 
-export function readClock(gameSeconds: number): ClockView {
+/**
+ * Float tolerance for time comparisons, in game seconds. Stored time keeps full precision; only
+ * comparisons against boundaries (midnight, phase changes, lockout ends) round it off.
+ */
+const TIME_TOLERANCE_DECIMALS = 6;
+
+/** True once `now` has reached `target`, ignoring float noise. */
+export function hasReached(now: number, target: number): boolean {
+  return snap(now - target, TIME_TOLERANCE_DECIMALS) >= 0;
+}
+
+export function readClock(rawGameSeconds: number): ClockView {
+  // 32399.999999999563 is 09:00, not 08:59.
+  const gameSeconds = snap(rawGameSeconds, TIME_TOLERANCE_DECIMALS);
   const day = Math.floor(gameSeconds / SECONDS_PER_DAY) + 1;
   const secondOfDay = gameSeconds - (day - 1) * SECONDS_PER_DAY;
   const hour = Math.floor(secondOfDay / 3600);
@@ -48,10 +62,15 @@ export function gameSecondsPerTick(ticksPerSecond: number): number {
   return (CLOCK_CONFIG.gameMinutesPerRealSecond * 60) / ticksPerSecond;
 }
 
-/** Advances game time, emitting day and phase changes. */
+/** Advances game time by `gameSeconds`, emitting day and phase changes. */
 export function advanceClock(state: GameState, gameSeconds: number, emit: Emit): void {
+  setClock(state, state.clock.gameSeconds + gameSeconds, emit);
+}
+
+/** Moves game time to `gameSeconds`, emitting day and phase changes. */
+export function setClock(state: GameState, gameSeconds: number, emit: Emit): void {
   const before = readClock(state.clock.gameSeconds);
-  state.clock.gameSeconds += gameSeconds;
+  state.clock.gameSeconds = gameSeconds;
   const after = readClock(state.clock.gameSeconds);
   if (after.day !== before.day) emit({ type: 'clock:new-day', day: after.day });
   if (after.phase !== before.phase) {
