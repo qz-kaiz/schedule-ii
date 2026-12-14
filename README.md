@@ -10,7 +10,8 @@ heat down.
 
 ## Requirements
 
-- Node.js 22.12+ (see `.nvmrc`)
+- Node.js 22.13+, 24 or 26+ (see `.nvmrc`). Node 23 and 25 aren't supported by the pinned
+  ESLint and Vitest.
 - pnpm 10 (`corepack enable` picks up the pinned version from `package.json`)
 
 ## Getting started
