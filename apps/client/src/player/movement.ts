@@ -199,10 +199,15 @@ export function stepUpHeight(
 ): number | null {
   if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
   const rise = probe.y - footY;
+  // Only ever lift: ground below the feet (walking downhill) is never a step.
+  if (rise <= MIN_STEP) return null;
   // On a slope, ground ahead is expected `slopeRise` higher. Only a jump above that is a step;
-  // a flat platform at the top of a ramp is a crest to walk over, not a step to climb.
-  if (rise - slopeRise <= MIN_STEP) return null;
-  return rise <= tuning.maxStepHeight ? rise : null;
+  // a flat platform at the top of a ramp is a crest to walk over, not a step to climb. The
+  // ramp may end before the probe point, so this underestimates a real step, never inflates it.
+  const aboveSlope = rise - slopeRise;
+  if (aboveSlope <= MIN_STEP || aboveSlope > tuning.maxStepHeight) return null;
+  // The lift also covers the slope still between the feet and the step.
+  return rise <= tuning.maxStepHeight + Math.max(0, slopeRise) ? rise : null;
 }
 
 /**
@@ -226,10 +231,13 @@ export function settleDistance(
   footY: number,
   probe: GroundProbe | null,
   clearance: number,
+  maxGap: number,
 ): number | null {
   if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
   const gap = footY - probe.y;
-  return gap > clearance + SETTLE_SLACK ? gap - clearance : null;
+  // A gap wider than the physics' support range means the support isn't this floor (the
+  // capsule is resting on a curb's edge, say): leave it.
+  return gap > clearance + SETTLE_SLACK && gap <= maxGap ? gap - clearance : null;
 }
 
 /**
