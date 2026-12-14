@@ -1,0 +1,13 @@
+{
+  "name": "@schedule-ii/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Engine-agnostic helpers shared by every Schedule II package: money, math, seeded RNG, result types.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

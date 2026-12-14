@@ -1,0 +1,17 @@
+{
+  "name": "@schedule-ii/simulation",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Headless, deterministic, fixed-tick game simulation for Schedule II. Never imports rendering or UI code.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@schedule-ii/game-data": "workspace:*",
+    "@schedule-ii/shared": "workspace:*"
+  }
+}

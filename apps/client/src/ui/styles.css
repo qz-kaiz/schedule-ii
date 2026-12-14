@@ -1,0 +1,92 @@
+:root {
+  --emerald: #42b883;
+  --golden-yellow: #f6c453;
+  --sunset-orange: #f58b54;
+  --muted-violet: #8368c5;
+  --midnight-navy: #172437;
+  --warm-ivory: #f4ebd8;
+  --coral-red: #e65757;
+
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--warm-ivory);
+  background: var(--midnight-navy);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root,
+.app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.game-canvas-host {
+  width: 100%;
+  height: 100%;
+}
+
+.render-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 0.5rem;
+  max-width: 32rem;
+  margin: auto;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.render-error h1 {
+  margin: 0;
+  color: var(--coral-red);
+  font-size: 1.5rem;
+}
+
+.render-error p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.perf-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgb(23 36 55 / 80%);
+  font:
+    600 13px/1.5 ui-monospace,
+    'SF Mono',
+    Menlo,
+    monospace;
+  pointer-events: none;
+}
+
+.perf-overlay .label {
+  opacity: 0.65;
+}
+
+.perf-overlay .money {
+  color: var(--golden-yellow);
+}
