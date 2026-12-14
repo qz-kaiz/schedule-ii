@@ -32,7 +32,10 @@ function toUnits(heat: number): number {
  * kept apart so the fraction never mixes with a large number and loses precision.
  */
 function split(units: number, frac: number): { units: number; carry: number } {
-  const whole = Math.floor(frac + CARRY_EPSILON);
+  let whole = Math.floor(frac + CARRY_EPSILON);
+  // The tolerance only absorbs float noise; it must never carry heat across the bust threshold.
+  // A fraction just under the next unit at 99.999999 is true heat below 100.
+  if (units < MAX_UNITS && units + whole >= MAX_UNITS) whole = Math.floor(frac);
   const total = units + whole;
   const carry = frac - whole;
   if (total < MIN_UNITS || (total === MIN_UNITS && carry <= CARRY_EPSILON)) {
@@ -109,13 +112,15 @@ function setLoadedHeat(heat: GameState['heat'], exact: number): void {
 }
 
 /**
- * Converts version-1 heat. Version 1 stored heat rounded *up*, with `decayCarry` (when present)
- * holding decay still owed, so true heat is value minus carry. Older version-1 saves have no carry
- * and may hold values between millionths; both keep their exact heat.
+ * Converts version-1 heat. Released version 1 had no carry and may hold values between
+ * millionths; those keep their exact heat. Development builds also wrote a version-1 `decayCarry`
+ * with two opposite meanings (decay owed below the value, or heat above it) that the data can't
+ * distinguish, so it is dropped. That costs under a millionth of heat, and because gains are whole
+ * millionths it never changes when a bust happens for the "above" meaning.
  */
 export function migrateHeatFromV1(heat: { value: number; decayCarry?: number }): GameState['heat'] {
   const migrated = heat as GameState['heat'];
-  setLoadedHeat(migrated, heat.value * HEAT_SCALE - validCarry(heat.decayCarry));
+  setLoadedHeat(migrated, heat.value * HEAT_SCALE);
   return migrated;
 }
 
