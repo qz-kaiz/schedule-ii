@@ -140,7 +140,8 @@ export class ThirdPersonCamera {
         this.dragging = true;
         canvas.setPointerCapture(event.pointerId);
         // Capture the mouse for free look; ignored where pointer lock isn't available.
-        if (event.pointerType === 'mouse' && event.button === 0) {
+        const canLock = typeof canvas.requestPointerLock === 'function';
+        if (canLock && event.pointerType === 'mouse' && event.button === 0) {
           const request = canvas.requestPointerLock() as Promise<void> | undefined;
           request?.catch(() => undefined);
         }

@@ -5,6 +5,9 @@ import {
   NO_JUMP_TIMERS,
   alongSurface,
   approach,
+  groundVelocity,
+  planeRise,
+  settleDistance,
   cameraRelativeDirection,
   jumpSpeed,
   snapDownDistance,
@@ -209,5 +212,73 @@ describe('step assist', () => {
     expect(snapDownDistance(1, flat(0), PLAYER_CONFIG)).toBeNull();
     expect(snapDownDistance(1, { y: 0.9, normalY: 0.2 }, PLAYER_CONFIG)).toBeNull();
     expect(snapDownDistance(1, null, PLAYER_CONFIG)).toBeNull();
+  });
+});
+
+describe('ground speed on slopes', () => {
+  const slope = (degrees: number) => {
+    const a = (degrees * Math.PI) / 180;
+    // Rises toward +Z.
+    return { x: 0, y: Math.cos(a), z: -Math.sin(a) };
+  };
+
+  it('reaches full sprint speed along a steep walkable slope', () => {
+    const normal = slope(29);
+    let velocity = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 120; i++) {
+      velocity = nextVelocity(
+        {
+          velocity,
+          intent: { x: 0, z: 1, sprint: true },
+          cameraYaw: 0,
+          grounded: true,
+          surfaceNormal: normal,
+          jump: false,
+        },
+        1 / 60,
+        PLAYER_CONFIG,
+      );
+    }
+    expect(Math.hypot(velocity.x, velocity.y, velocity.z)).toBeCloseTo(
+      PLAYER_CONFIG.sprintSpeed,
+      5,
+    );
+  });
+
+  it('recovers in-plane speed but never turns a landing fall into ground speed', () => {
+    const normal = slope(30);
+    const along = { x: 0, y: 2 * Math.sin(Math.PI / 6), z: 2 * Math.cos(Math.PI / 6) };
+    expect(
+      Math.hypot(groundVelocity(along, normal).x, groundVelocity(along, normal).z),
+    ).toBeCloseTo(2);
+    const landing = { x: 0, y: -8, z: 1 };
+    expect(groundVelocity(landing, normal)).toEqual({ x: 0, z: 1 });
+    expect(groundVelocity({ x: 1, y: 0, z: 2 }, { x: 0, y: 1, z: 0 })).toEqual({ x: 1, z: 2 });
+  });
+});
+
+describe('ramp crests and landing settle', () => {
+  const flat = (y: number) => ({ y, normalY: 1 });
+
+  it('measures how much higher a slope is ahead', () => {
+    const a = (20 * Math.PI) / 180;
+    const normal = { x: 0, y: Math.cos(a), z: -Math.sin(a) };
+    expect(planeRise(normal, 0, 0.5)).toBeCloseTo(0.5 * Math.tan(a));
+    expect(planeRise(normal, 0, -0.5)).toBeCloseTo(-0.5 * Math.tan(a));
+    expect(planeRise({ x: 0, y: 1, z: 0 }, 3, 4)).toBeCloseTo(0);
+  });
+
+  it('does not treat the platform at a ramp crest as a step', () => {
+    // On a 20° ramp, ground 0.5 m ahead is ~0.18 m higher; a flat top at +0.15 is the crest.
+    expect(stepUpHeight(0, flat(0.15), PLAYER_CONFIG, 0.18)).toBeNull();
+    // A real step from a slope still counts.
+    expect(stepUpHeight(0, flat(0.3), PLAYER_CONFIG, 0.18)).toBeCloseTo(0.3);
+  });
+
+  it('settles a hovering landing down to the clearance on flat ground only', () => {
+    expect(settleDistance(0.15, flat(0), 0.05)).toBeCloseTo(0.1);
+    expect(settleDistance(0.06, flat(0), 0.05)).toBeNull();
+    expect(settleDistance(0.15, { y: 0, normalY: 0.9 }, 0.05)).toBeNull();
+    expect(settleDistance(0.15, null, 0.05)).toBeNull();
   });
 });

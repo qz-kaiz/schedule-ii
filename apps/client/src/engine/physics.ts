@@ -29,9 +29,20 @@ function loadHavok(): Promise<unknown> {
   return havok;
 }
 
+/** Thrown when the scene was disposed (the game unmounted) while Havok was still loading. */
+export class SceneDisposedError extends Error {
+  constructor() {
+    super('The scene was disposed before physics finished loading.');
+    this.name = 'SceneDisposedError';
+  }
+}
+
 /** Turns on Havok physics for `scene` with the game's gravity. */
 export async function enablePhysics(scene: Scene): Promise<HavokPlugin> {
-  const plugin = new HavokPlugin(true, await loadHavok());
+  const module = await loadHavok();
+  // Don't build a physics world for a scene nobody can dispose any more.
+  if (scene.isDisposed) throw new SceneDisposedError();
+  const plugin = new HavokPlugin(true, module);
   scene.enablePhysics(new Vector3(0, -PLAYER_CONFIG.gravity, 0), plugin);
   return plugin;
 }
