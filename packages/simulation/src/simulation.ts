@@ -8,13 +8,14 @@ import {
   type DeepReadonly,
   type GameState,
   type InitialStateOptions,
+  type LoadableState,
 } from './state';
 import { gameSecondsPerTick, setClock } from './systems/clock';
-import { decayHeat, normalizeHeatState, updateLockout } from './systems/heat';
+import { decayHeat, migrateHeatFromV1, normalizeHeatState, updateLockout } from './systems/heat';
 
 export interface SimulationOptions extends InitialStateOptions {
   /** Resume from a saved state instead of starting fresh. */
-  state?: GameState;
+  state?: LoadableState;
   ticksPerSecond?: number;
   maxTicksPerAdvance?: number;
 }
@@ -91,7 +92,7 @@ export class Simulation {
   }
 
   /** Replaces the state, e.g. after loading a save. */
-  load(state: GameState): void {
+  load(state: LoadableState): void {
     this.current = cloneState(state);
     this.loop.reset();
     this.rebaseClock();
@@ -115,14 +116,19 @@ export class Simulation {
   }
 }
 
-function cloneState(state: GameState): GameState {
-  if (state.version !== STATE_VERSION) {
-    throw new Error(`Unsupported game state version ${String(state.version)}`);
-  }
+/** Deep-copies a snapshot, migrating older versions to the current one. */
+function cloneState(state: LoadableState): GameState {
   // State is plain JSON by design, so a JSON round trip is a complete deep copy and also
   // catches anything non-serializable sneaking in.
-  const copy = JSON.parse(JSON.stringify(state)) as GameState;
-  // Fill in fields that older version-1 snapshots lack.
+  const copy = JSON.parse(JSON.stringify(state)) as LoadableState;
+  if (copy.version === 1) {
+    return { ...copy, version: STATE_VERSION, heat: migrateHeatFromV1(copy.heat) };
+  }
+  if (copy.version !== STATE_VERSION) {
+    throw new Error(
+      `Unsupported game state version ${String((copy as { version: unknown }).version)}`,
+    );
+  }
   normalizeHeatState(copy);
   return copy;
 }

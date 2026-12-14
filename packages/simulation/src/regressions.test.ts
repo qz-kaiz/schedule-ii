@@ -4,11 +4,27 @@ import { describe, expect, it } from 'vitest';
 import type { SimEvent } from './events';
 import { FixedTickLoop } from './loop';
 import { Simulation } from './simulation';
-import type { GameState } from './state';
+import type { GameState, GameStateV1 } from './state';
 import { readClock } from './systems/clock';
 import { canAfford, unitSalePrice } from './systems/economy';
 import { isBusinessLocked } from './systems/heat';
 import { countItem, freeCapacity } from './systems/inventory';
+
+/** A version-1 snapshot with the given heat fields, as older builds saved it. */
+function v1Snapshot(heat: { value: number; decayCarry?: number }): GameStateV1 {
+  const { heat: current, ...rest } = new Simulation().snapshot();
+  return {
+    ...rest,
+    version: 1,
+    heat: {
+      value: heat.value,
+      tierId: getHeatTier(heat.value).id,
+      timesBusted: current.timesBusted,
+      businessLockedUntil: current.businessLockedUntil,
+      ...(heat.decayCarry === undefined ? {} : { decayCarry: heat.decayCarry }),
+    },
+  };
+}
 
 /** Regression tests for issues found in the foundation code review. */
 describe('review regressions', () => {
@@ -100,10 +116,7 @@ describe('review regressions', () => {
   );
 
   it('keeps cooling a snapshot saved before heat had a decay carry', () => {
-    const legacy = new Simulation().snapshot();
-    legacy.heat.value = 10;
-    legacy.heat.tierId = 'quiet';
-    delete (legacy.heat as Partial<GameState['heat']>).decayCarry;
+    const legacy = v1Snapshot({ value: 10 });
 
     const loaded = new Simulation();
     loaded.load(legacy);
@@ -147,11 +160,7 @@ describe('review regressions', () => {
   });
 
   it('never rounds legacy fractional heat up into the busted tier', () => {
-    const legacy = new Simulation().snapshot();
-    legacy.heat.value = 99.9999997;
-    legacy.heat.tierId = 'critical';
-    delete (legacy.heat as Partial<GameState['heat']>).decayCarry;
-    const sim = new Simulation({ state: legacy });
+    const sim = new Simulation({ state: v1Snapshot({ value: 99.9999997 }) });
     expect(sim.state.heat.tierId).toBe('critical');
     expect(sim.state.heat.value).toBeLessThan(100);
     for (let tick = 0; tick < 40; tick++) sim.step();
@@ -215,6 +224,40 @@ describe('review regressions', () => {
     expect(sim.state.heat).toMatchObject({ value: 0, decayCarry: expect.closeTo(0.3) as number });
     sim.step();
     expect(sim.state.heat).toMatchObject({ value: 0, decayCarry: 0 });
+  });
+
+  it('migrates a version-1 carry as decay owed, not extra heat', () => {
+    // Version 1 stored 99.5 with 0.333333 millionths of decay still owed: true heat just under it.
+    const sim = new Simulation({
+      ticksPerSecond: 6,
+      state: v1Snapshot({ value: 99.5, decayCarry: 0.333333 }),
+    });
+    expect(sim.state.version).toBe(2);
+    expect(sim.state.heat.value).toBe(99.499999);
+    sim.dispatch({ type: 'add-item', itemId: 'backyard-blue', quantity: 1, quality: 50 });
+    sim.dispatch({ type: 'sell-product', productId: 'backyard-blue', quantity: 1 }); // +0.5 heat
+    expect(sim.state.heat.timesBusted).toBe(0);
+    expect(sim.state.wallet.cash).toBeGreaterThan(new Simulation().state.wallet.cash);
+  });
+
+  it.each([99.99999999999999, 99.9999999, 100 - Number.EPSILON * 64])(
+    'never loads %s heat into the busted tier',
+    (value) => {
+      for (const state of [v1Snapshot({ value }), { ...new Simulation().snapshot() }]) {
+        if (state.version === 2) state.heat.value = value;
+        const sim = new Simulation({ state });
+        expect(sim.state.heat.tierId).toBe('critical');
+        expect(sim.state.heat.value).toBeLessThan(100);
+        for (let tick = 0; tick < 40; tick++) sim.step();
+        expect(sim.state.heat.value).toBeLessThan(99.9);
+        expect(sim.state.heat.timesBusted).toBe(0);
+      }
+    },
+  );
+
+  it('still rejects unknown state versions', () => {
+    const future = { ...new Simulation().snapshot(), version: 3 } as unknown as GameState;
+    expect(() => new Simulation({ state: future })).toThrow(/Unsupported game state version 3/);
   });
 
   it('commits the heat tier before announcing it', () => {

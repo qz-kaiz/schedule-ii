@@ -86,24 +86,52 @@ export function reduceHeat(state: GameState, amount: number, emit: Emit): void {
   );
 }
 
+function validCarry(carry: unknown): number {
+  return typeof carry === 'number' && carry >= 0 && carry < 1 ? carry : 0;
+}
+
 /**
- * Repairs heat fields in a loaded state: snapshots from before fixed-point heat have no carry
- * (which would make decay NaN) and may hold values between millionths. Fractional heat is kept in
- * the carry, never rounded up, so 99.9999997 stays critical instead of reading as busted.
+ * Stores loaded heat given in exact (possibly fractional) millionths. Float noise just below a
+ * whole unit snaps up to it, except across the bust threshold: loading may never bust the player
+ * or leave them in the busted tier without the penalty, so 99.99999999999999 stays critical.
  */
-export function normalizeHeatState(state: GameState): void {
-  const { heat } = state;
-  const carry: unknown = heat.decayCarry;
-  const validCarry = typeof carry === 'number' && carry >= 0 && carry < 1 ? carry : 0;
-  const raw = Number.isFinite(heat.value) ? heat.value * HEAT_SCALE : 0;
-  // A value off the millionth grid is legacy data: its exact position is the carry to keep.
-  const onGrid = Math.abs(raw - Math.round(raw)) < CARRY_EPSILON;
-  const next = onGrid
-    ? split(Math.round(raw), validCarry)
-    : split(Math.floor(raw), raw - Math.floor(raw));
+function setLoadedHeat(heat: GameState['heat'], exact: number): void {
+  const safe = Number.isFinite(exact) ? exact : 0;
+  const nearest = Math.round(safe);
+  const snapUp = Math.abs(safe - nearest) < CARRY_EPSILON && nearest < MAX_UNITS;
+  const units = Math.min(snapUp ? nearest : Math.floor(safe), MAX_UNITS - 1);
+  // Keep a fraction that was refused a snap below split's own tolerance, or split would snap it.
+  const frac = snapUp ? 0 : Math.min(safe - units, 1 - 2 * CARRY_EPSILON);
+  const next = split(units, frac);
   heat.value = next.units / HEAT_SCALE;
   heat.decayCarry = next.carry;
   heat.tierId = getHeatTier(heat.value).id;
+}
+
+/**
+ * Converts version-1 heat. Version 1 stored heat rounded *up*, with `decayCarry` (when present)
+ * holding decay still owed, so true heat is value minus carry. Older version-1 saves have no carry
+ * and may hold values between millionths; both keep their exact heat.
+ */
+export function migrateHeatFromV1(heat: { value: number; decayCarry?: number }): GameState['heat'] {
+  const migrated = heat as GameState['heat'];
+  setLoadedHeat(migrated, heat.value * HEAT_SCALE - validCarry(heat.decayCarry));
+  return migrated;
+}
+
+/** Repairs invalid heat fields in a current-version state, e.g. from a hand-edited save. */
+export function normalizeHeatState(state: GameState): void {
+  const { heat } = state;
+  const units = toUnits(Number.isFinite(heat.value) ? heat.value : 0);
+  const onGrid = Math.abs(heat.value * HEAT_SCALE - units) < CARRY_EPSILON;
+  if (onGrid && units < MAX_UNITS) {
+    const next = split(units, validCarry(heat.decayCarry));
+    heat.value = next.units / HEAT_SCALE;
+    heat.decayCarry = next.carry;
+    heat.tierId = getHeatTier(heat.value).id;
+  } else {
+    setLoadedHeat(heat, heat.value * HEAT_SCALE);
+  }
 }
 
 /**

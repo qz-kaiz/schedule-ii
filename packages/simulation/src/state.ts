@@ -7,7 +7,12 @@ import {
 } from '@schedule-ii/game-data';
 import { dollarsToCents, type Cents } from '@schedule-ii/shared';
 
-export const STATE_VERSION = 1;
+/**
+ * Bump when the meaning or shape of saved state changes, and add a migration in simulation.ts.
+ * 2: heat.value is true heat rounded down and heat.decayCarry the fraction above it
+ *    (version 1 had no carry, or used it for decay still owed).
+ */
+export const STATE_VERSION = 2;
 
 export type TransactionReason =
   'sale' | 'purchase' | 'salary' | 'reward' | 'penalty' | 'refund' | 'other';
@@ -73,6 +78,15 @@ export interface GameState {
     businessLockedUntil: number | null;
   };
 }
+
+/** A version-1 snapshot, which loading migrates to the current version. */
+export type GameStateV1 = Omit<GameState, 'version' | 'heat'> & {
+  version: 1;
+  heat: Omit<GameState['heat'], 'decayCarry'> & { decayCarry?: number };
+};
+
+/** Any snapshot the simulation can load. */
+export type LoadableState = GameState | GameStateV1;
 
 export interface InitialStateOptions {
   seed?: number;
