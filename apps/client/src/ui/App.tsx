@@ -1,30 +1,36 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { Simulation } from '@schedule-ii/simulation';
 import { useCallback, useState } from 'react';
-import type { RenderBackend } from '../engine/createEngine';
+import { RendererUnavailableError, type RenderBackend } from '../engine/createEngine';
+import type { Game } from '../engine/createGame';
+import { ControlsHint } from './ControlsHint';
 import { GameCanvas } from './GameCanvas';
 import { PerfOverlay } from './PerfOverlay';
+
+type StartupFailure = 'renderer' | 'other';
 
 export function App() {
   const [simulation] = useState(() => new Simulation());
   const [engine, setEngine] = useState<AbstractEngine | null>(null);
   const [backend, setBackend] = useState<RenderBackend | null>(null);
-  const [renderFailed, setRenderFailed] = useState(false);
+  const [game, setGame] = useState<Game | null>(null);
+  const [failure, setFailure] = useState<StartupFailure | null>(null);
 
-  const onReady = useCallback((created: AbstractEngine, kind: RenderBackend) => {
+  const onReady = useCallback((created: AbstractEngine, kind: RenderBackend, running: Game) => {
     setEngine(created);
     setBackend(kind);
+    setGame(running);
   }, []);
 
   const onError = useCallback((error: unknown) => {
-    console.error('Renderer failed to start', error);
-    setRenderFailed(true);
+    console.error('Game failed to start', error);
+    setFailure(error instanceof RendererUnavailableError ? 'renderer' : 'other');
   }, []);
 
   return (
     <main className="app">
       <GameCanvas simulation={simulation} onReady={onReady} onError={onError} />
-      {renderFailed && (
+      {failure === 'renderer' && (
         <div className="render-error" role="alert" data-testid="render-error">
           <h1>Can&apos;t start the 3D view</h1>
           <p>
@@ -33,11 +39,19 @@ export function App() {
           </p>
         </div>
       )}
+      {failure === 'other' && (
+        <div className="render-error" role="alert" data-testid="render-error">
+          <h1>The game didn&apos;t load</h1>
+          <p>Something went wrong while loading. Reload the page to try again.</p>
+        </div>
+      )}
       <PerfOverlay
         engine={engine}
-        backend={renderFailed ? 'unavailable' : (backend ?? 'starting…')}
+        backend={failure ? 'unavailable' : (backend ?? 'starting…')}
         simulation={simulation}
+        game={game}
       />
+      {game && <ControlsHint />}
     </main>
   );
 }

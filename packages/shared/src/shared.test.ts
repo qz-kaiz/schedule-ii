@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   SeededRng,
   snap,
+  damp,
+  wrapAngle,
+  turnTowards,
+  degToRad,
   assertFinite,
   assertNonNegativeInteger,
   centsToDollars,
@@ -25,6 +29,27 @@ describe('math', () => {
     expect(snap(99.99999999999999)).toBe(100);
     expect(snap(0.1 + 0.2)).toBe(0.3);
     expect(snap(1.23456789, 2)).toBe(1.23);
+  });
+
+  it('damps frame-rate independently', () => {
+    expect(damp(0, 10, 5, 0)).toBe(0);
+    const once = damp(0, 10, 5, 0.1);
+    let twice = damp(0, 10, 5, 0.05);
+    twice = damp(twice, 10, 5, 0.05);
+    expect(twice).toBeCloseTo(once, 12);
+    expect(damp(0, 10, 5, 100)).toBeCloseTo(10);
+  });
+
+  it('wraps and turns angles the short way round', () => {
+    expect(wrapAngle(3 * Math.PI)).toBeCloseTo(Math.PI);
+    expect(wrapAngle(-Math.PI)).toBe(Math.PI);
+    expect(wrapAngle((-3 * Math.PI) / 2)).toBeCloseTo(Math.PI / 2);
+    // From 170° to -170° is 20° clockwise past 180, not 340° the other way.
+    const from = degToRad(170);
+    const to = degToRad(-170);
+    expect(turnTowards(from, to, degToRad(5))).toBeCloseTo(degToRad(175));
+    expect(turnTowards(from, to, degToRad(90))).toBeCloseTo(to);
+    expect(turnTowards(0, 1, 0)).toBe(0);
   });
 
   it('lerps', () => {

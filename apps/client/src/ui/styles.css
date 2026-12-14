@@ -90,3 +90,24 @@ body,
 .perf-overlay .money {
   color: var(--golden-yellow);
 }
+
+.controls-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgb(23 36 55 / 75%);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.controls-hint kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(244 235 216 / 15%);
+  font: inherit;
+  font-weight: 700;
+}
