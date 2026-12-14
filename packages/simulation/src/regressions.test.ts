@@ -99,6 +99,37 @@ describe('review regressions', () => {
     },
   );
 
+  it('keeps cooling a snapshot saved before heat had a decay carry', () => {
+    const legacy = new Simulation().snapshot();
+    legacy.heat.value = 10;
+    legacy.heat.tierId = 'quiet';
+    delete (legacy.heat as Partial<GameState['heat']>).decayCarry;
+
+    const loaded = new Simulation();
+    loaded.load(legacy);
+    const constructed = new Simulation({ state: legacy });
+    for (const sim of [loaded, constructed]) {
+      for (let tick = 0; tick < 40; tick++) sim.step(); // 4 game minutes at 0.25/min
+      expect(sim.state.heat.value).toBe(9);
+    }
+  });
+
+  it('does not bust while decay owed keeps true heat under 100', () => {
+    const sim = new Simulation({ ticksPerSecond: 6 });
+    const saved = sim.snapshot();
+    saved.heat.value = 99.508333;
+    sim.load(saved);
+    sim.step(); // critical tier owes 8,333.33 millionths; 8,333 is applied, 0.33 carried
+    expect(sim.state.heat.value).toBe(99.5);
+    sim.dispatch({ type: 'add-item', itemId: 'backyard-blue', quantity: 1, quality: 50 });
+    sim.dispatch({ type: 'sell-product', productId: 'backyard-blue', quantity: 1 }); // +0.5 heat
+    expect(sim.state.heat.timesBusted).toBe(0);
+    expect(sim.state.heat.value).toBeLessThan(100);
+    expect(sim.state.heat.tierId).toBe('critical');
+    sim.dispatch({ type: 'add-heat', amount: 0.000001 });
+    expect(sim.state.heat.timesBusted).toBe(1);
+  });
+
   it('commits the heat tier before announcing it', () => {
     const sim = new Simulation();
     sim.dispatch({ type: 'add-heat', amount: 20 });
