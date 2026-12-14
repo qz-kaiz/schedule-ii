@@ -1,0 +1,7 @@
+# Keep LF everywhere so Prettier and CI agree on every OS.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.glb binary
+*.blend binary
+*.ktx2 binary
