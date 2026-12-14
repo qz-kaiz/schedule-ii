@@ -11,7 +11,7 @@ import {
   cameraRelativeDirection,
   jumpSpeed,
   snapDownDistance,
-  stepUpFromProfile,
+  findStepUp,
   nextVelocity,
   stepJump,
   yawOf,
@@ -266,128 +266,143 @@ describe('ramp crests and landing settle', () => {
   });
 });
 
-describe('step detection from a ground profile', () => {
-  const SPACING = 0.1;
+describe('step detection along the ground ahead', () => {
   const FORWARD = { x: 0, z: 1 };
+  const REACH = 0.5;
   const UP = { x: 0, y: 1, z: 0 };
-  /** Normal of a slope rising toward +Z at `degrees` (negative: falling). */
-  const slopeNormal = (degrees: number) => {
-    const a = (degrees * Math.PI) / 180;
-    return { x: 0, y: Math.cos(a), z: -Math.sin(a) };
-  };
-  /** Samples every SPACING along +Z from a height function and a slope function (degrees). */
-  const profile = (height: (d: number) => number, slope: (d: number) => number, count = 6) =>
-    Array.from({ length: count }, (_, i) => {
-      const d = i * SPACING;
-      const normal = slope(d) === 0 ? UP : slopeNormal(slope(d));
+  const tan = (degrees: number) => Math.tan((degrees * Math.PI) / 180);
+  /** Ground along +Z: a height function, the slope (degrees, rising toward +Z) there, and gaps. */
+  const ground =
+    (
+      height: (d: number) => number,
+      slope: (d: number) => number = () => 0,
+      gap?: [number, number],
+    ) =>
+    (d: number) => {
+      if (gap && d > gap[0] && d < gap[1]) return null;
+      const a = (slope(d) * Math.PI) / 180;
+      const normal = slope(d) === 0 ? UP : { x: 0, y: Math.cos(a), z: -Math.sin(a) };
       return { y: height(d), normalY: normal.y, normal };
-    });
-  const find = (p: ReturnType<typeof profile>) =>
-    stepUpFromProfile(0, p, FORWARD, SPACING, PLAYER_CONFIG);
+    };
+  const find = (sampler: ReturnType<typeof ground>, foot = 0) =>
+    findStepUp(foot, sampler, FORWARD, REACH, PLAYER_CONFIG);
+  const step = (at: number, rise: number) => (d: number) => (d >= at ? rise : 0);
 
   it('climbs a curb or stair on flat ground, up to the step height', () => {
-    expect(
-      find(
-        profile(
-          (d) => (d >= 0.35 ? 0.21 : 0),
-          () => 0,
-        ),
-      ),
-    ).toBeCloseTo(0.21);
+    expect(find(ground(step(0.37, 0.21)))).toBeCloseTo(0.21);
     const max = PLAYER_CONFIG.maxStepHeight;
-    expect(
-      find(
-        profile(
-          (d) => (d >= 0.35 ? max : 0),
-          () => 0,
-        ),
-      ),
-    ).toBeCloseTo(max);
+    expect(find(ground(step(0.37, max)))).toBeCloseTo(max);
+    // Physics hits are single precision: a step at the limit can read a hair over it.
+    expect(find(ground(step(0.37, max + 2.4e-8)))).toBeCloseTo(max);
   });
 
   it('leaves flat ground, walls, lips and ramp starts to the physics', () => {
+    expect(find(ground(() => 0))).toBeNull();
+    expect(find(ground(step(0.37, PLAYER_CONFIG.maxStepHeight + 0.02)))).toBeNull();
+    expect(find(ground(step(0.37, 0.02)))).toBeNull();
+    const rampStart = 0.25;
     expect(
       find(
-        profile(
-          () => 0,
-          () => 0,
-        ),
-      ),
-    ).toBeNull();
-    const tooTall = PLAYER_CONFIG.maxStepHeight + 0.02;
-    expect(
-      find(
-        profile(
-          (d) => (d >= 0.35 ? tooTall : 0),
-          () => 0,
-        ),
-      ),
-    ).toBeNull();
-    expect(
-      find(
-        profile(
-          (d) => (d >= 0.35 ? 0.02 : 0),
-          () => 0,
-        ),
-      ),
-    ).toBeNull();
-    // A 40° ramp starting ahead: the first rise has a sloped top.
-    const tan40 = Math.tan((40 * Math.PI) / 180);
-    expect(
-      find(
-        profile(
-          (d) => Math.max(0, d - 0.25) * tan40,
-          (d) => (d > 0.25 ? 40 : 0),
+        ground(
+          (d) => Math.max(0, d - rampStart) * tan(40),
+          (d) => (d > rampStart ? 40 : 0),
         ),
       ),
     ).toBeNull();
   });
 
   it('walks over a ramp crest instead of stepping onto the platform', () => {
-    const tan20 = Math.tan((20 * Math.PI) / 180);
     const crest = 0.25;
-    const height = (d: number) => Math.min(d, crest) * tan20;
-    expect(find(profile(height, (d) => (d < crest ? 20 : 0)))).toBeNull();
+    expect(
+      find(
+        ground(
+          (d) => Math.min(d, crest) * tan(20),
+          (d) => (d < crest ? 20 : 0),
+        ),
+      ),
+    ).toBeNull();
   });
 
   it('climbs a step at the top of a steep walkable ramp', () => {
     // 42° ramp ending 0.32 m ahead at a 0.20 m step: the slope alone rises past the step height.
-    const tan42 = Math.tan((42 * Math.PI) / 180);
     const edge = 0.32;
-    const height = (d: number) => Math.min(d, edge) * tan42 + (d > edge ? 0.2 : 0);
-    const lift = find(profile(height, (d) => (d <= edge ? 42 : 0)));
-    expect(lift).toBeCloseTo(edge * tan42 + 0.2);
+    const height = (d: number) => Math.min(d, edge) * tan(42) + (d > edge ? 0.2 : 0);
+    expect(find(ground(height, (d) => (d <= edge ? 42 : 0)))).toBeCloseTo(edge * tan(42) + 0.2, 2);
+  });
+
+  it('measures a riser at its edge, so a ledge atop a ramp still blocks', () => {
+    // 42° ramp ending 0.415 m ahead at a 0.42 m ledge, between two rays.
+    const edge = 0.415;
+    const height = (d: number) => Math.min(d, edge) * tan(42) + (d > edge ? 0.42 : 0);
+    expect(find(ground(height, (d) => (d <= edge ? 42 : 0)))).toBeNull();
+  });
+
+  it('stops at ground too steep to walk', () => {
+    // 60° ramp for 0.3 m, then a 0.23 m step: the slope itself is the obstacle.
+    const height = (d: number) => Math.min(d, 0.3) * tan(60) + (d > 0.3 ? 0.23 : 0);
+    expect(find(ground(height, (d) => (d < 0.3 ? 60 : 0)))).toBeNull();
   });
 
   it('measures a step after a downhill ramp by its own riser', () => {
-    // 15° descent for 0.2 m, level ground, then a 0.34 m step whose top ends up 0.29 m above
-    // the feet. Extending the descent would make the riser look taller than the step height.
-    const tan15 = Math.tan((15 * Math.PI) / 180);
-    const height = (d: number) => -Math.min(d, 0.2) * tan15 + (d >= 0.45 ? 0.34 : 0);
-    expect(find(profile(height, (d) => (d < 0.2 ? -15 : 0)))).toBeCloseTo(-0.2 * tan15 + 0.34);
+    // 15° descent for 0.2 m, level ground, then a 0.34 m step whose top is 0.29 m above the feet.
+    const height = (d: number) => -Math.min(d, 0.2) * tan(15) + (d >= 0.45 ? 0.34 : 0);
+    expect(find(ground(height, (d) => (d < 0.2 ? -15 : 0)))).toBeCloseTo(-0.2 * tan(15) + 0.34);
   });
 
   it('blocks a ledge taller than a step even after an uphill ramp', () => {
-    // 10° ramp up for 0.1 m, then level ground, then a 0.43 m ledge.
-    const tan10 = Math.tan((10 * Math.PI) / 180);
-    const height = (d: number) => Math.min(d, 0.1) * tan10 + (d >= 0.45 ? 0.43 : 0);
-    expect(find(profile(height, (d) => (d < 0.1 ? 10 : 0)))).toBeNull();
+    const height = (d: number) => Math.min(d, 0.1) * tan(10) + (d >= 0.45 ? 0.43 : 0);
+    expect(find(ground(height, (d) => (d < 0.1 ? 10 : 0)))).toBeNull();
+  });
+
+  it('looks past a step already climbed to the next one', () => {
+    // Lifted onto a 0.25 m step whose edge is just ahead; the next riser is 0.35 m further on.
+    const height = (d: number) => (d >= 0.45 ? 0.5 : d >= 0.1 ? 0.25 : 0);
+    const foot = 0.25 + 0.06;
+    expect(find(ground(height), foot)).toBeCloseTo(0.5 - foot);
   });
 
   it('never lifts onto a top that is still below the feet', () => {
-    const tan30 = Math.tan((30 * Math.PI) / 180);
-    // Down a 30° slope, then a 0.1 m lip whose top is below the starting feet.
-    const height = (d: number) => -Math.min(d, 0.3) * tan30 + (d >= 0.35 ? 0.1 : 0);
-    expect(find(profile(height, (d) => (d < 0.3 ? -30 : 0)))).toBeNull();
+    const height = (d: number) => -Math.min(d, 0.3) * tan(30) + (d >= 0.35 ? 0.1 : 0);
+    expect(find(ground(height, (d) => (d < 0.3 ? -30 : 0)))).toBeNull();
   });
 
-  it('skips samples where nothing was hit', () => {
-    const p: (ReturnType<typeof profile>[number] | null)[] = profile(
-      (d) => (d >= 0.35 ? 0.2 : 0),
-      () => 0,
-    );
-    p[1] = null;
-    expect(stepUpFromProfile(0, p, FORWARD, SPACING, PLAYER_CONFIG)).toBeCloseTo(0.2);
-    expect(stepUpFromProfile(0, [null, null], FORWARD, SPACING, PLAYER_CONFIG)).toBeNull();
+  it('bridges a missed ray instead of losing the step behind it', () => {
+    // A seam swallows the ray just before a 0.28 m curb.
+    expect(find(ground(step(0.35, 0.28), () => 0, [0.25, 0.34]))).toBeCloseTo(0.28);
+    expect(findStepUp(0, () => null, FORWARD, REACH, PLAYER_CONFIG)).toBeNull();
+  });
+
+  it('bridges a seam whose ray hits lower ground instead of nothing', () => {
+    // A 0.1 m gap down to 0.2 m below, just before a 0.28 m curb.
+    const height = (d: number) => (d >= 0.35 ? 0.28 : d > 0.25 ? -0.2 : 0);
+    expect(find(ground(height))).toBeCloseTo(0.28);
+  });
+
+  it('does not carry a ramp across a dip to shrink the ledge behind it', () => {
+    // 42° ramp to 0.35 m, its box's slanted end face just below the slope, then a 0.42 m ledge.
+    const top = 0.35 * tan(42);
+    const height = (d: number) =>
+      d <= 0.35 ? d * tan(42) : d < 0.48 ? top - (d - 0.35) * 1.1 : top + 0.42;
+    const slope = (d: number) => (d <= 0.35 ? 42 : d < 0.48 ? -48 : 0);
+    expect(find(ground(height, slope))).toBeNull();
+  });
+
+  it('measures from the new floor after a real drop, like the top of a staircase down', () => {
+    // A 0.25 m drop 0.05 m ahead, then flat for longer than a seam, then a 0.2 m step.
+    const height = (d: number) => (d >= 0.45 ? -0.05 : d > 0.05 ? -0.25 : 0);
+    expect(find(ground(height))).toBeNull(); // its top is still below the feet
+    const longer = (d: number) => (d >= 0.45 ? 0.1 : d > 0.05 ? -0.25 : 0);
+    // 0.35 m riser from the lower floor, at the limit: climbed onto a top 0.1 m up.
+    expect(find(ground(longer))).toBeCloseTo(0.1);
+  });
+});
+
+describe('landing settle', () => {
+  const flat = (y: number) => ({ y, normalY: 1 });
+
+  it('starts past the slack, then finishes the last few millimetres', () => {
+    expect(settleDistance(0.067, flat(0), 0.05, 0.16)).toBeNull();
+    expect(settleDistance(0.067, flat(0), 0.05, 0.16, true)).toBeCloseTo(0.017);
+    expect(settleDistance(0.051, flat(0), 0.05, 0.16, true)).toBeNull();
   });
 });

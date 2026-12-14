@@ -21,7 +21,8 @@ import {
   settleDistance,
   snapDownDistance,
   stepJump,
-  stepUpFromProfile,
+  STEP_PROFILE_SPACING,
+  findStepUp,
   yawOf,
   type GroundHit,
   type JumpTimers,
@@ -49,8 +50,6 @@ const STEP_LOOKAHEAD = 0.08;
  * slows it while it keeps its distance.
  */
 const STEP_CLEARANCE_MARGIN = 0.01;
-/** Distance between the downward rays that map the ground ahead for steps. */
-const STEP_PROFILE_SPACING = 0.1;
 const MAX_SLOPE_TAN = Math.tan(degToRad(PLAYER_CONFIG.maxSlopeDegrees));
 /** Minimum ground speed before steps are climbed, so standing still at a curb doesn't hop. */
 const STEP_MIN_SPEED = 0.3;
@@ -85,6 +84,8 @@ export class PlayerController {
    * moves at ground speed, and snap-down can't undo the step.
    */
   private stepHover = 0;
+  /** Easing a landing down to its resting clearance. */
+  private settling = false;
   private readonly ray = new PhysicsRaycastResult();
   private readonly rayFrom = new Vector3();
   private readonly rayTo = new Vector3();
@@ -177,6 +178,7 @@ export class PlayerController {
     // Havok reports support anywhere within its contact tolerance, so a landing can stop above
     // the floor. Rest the feet at the same clearance every time.
     if (this.grounded && !steppingUp && onFlat) this.settle();
+    else this.settling = false;
 
     const jump = stepJump(
       this.jumpTimers,
@@ -213,11 +215,13 @@ export class PlayerController {
       next.z += carried.z;
     }
     // Step up while walking on the ground, and keep climbing a staircase mid-step.
-    if ((this.grounded || steppingUp) && !jump.jump) this.stepUp(next.x, next.z);
+    const lifted = (this.grounded || steppingUp) && !jump.jump && this.stepUp(next.x, next.z);
+    // The lift already raised the character; climbing speed from a ramp would add to it.
+    if (lifted) next.y = 0;
     controller.setVelocity(new Vector3(next.x, next.y, next.z));
     // Havok slides a supported character along its support surface. Mid step-up that surface is
     // the step's edge, which would turn walking forward into climbing, so glide over it flat.
-    const glide = steppingUp && this.stepHover > 0;
+    const glide = lifted || (steppingUp && this.stepHover > 0);
     controller.integrate(DT, glide ? { ...surface, averageSurfaceNormal: UP } : surface, GRAVITY);
     this.wasGrounded = this.grounded && !jump.jump;
 
@@ -253,36 +257,31 @@ export class PlayerController {
    * speed with a 60 Hz step (its forward sweep is too short for the rounded capsule to land), so
    * this checks the ground in front and raises the capsule onto a flat top within step height.
    */
-  private stepUp(vx: number, vz: number): void {
+  private stepUp(vx: number, vz: number): boolean {
     const speed = Math.hypot(vx, vz);
-    if (speed < STEP_MIN_SPEED) return;
+    if (speed < STEP_MIN_SPEED) return false;
     const direction = { x: vx / speed, z: vz / speed };
     const reach = PLAYER_CONFIG.capsuleRadius + STEP_LOOKAHEAD + speed * DT;
-    const samples = Math.ceil(reach / STEP_PROFILE_SPACING);
     // Walkable slopes can carry the ground this far above or below the feet within reach.
-    const slopeRange = samples * STEP_PROFILE_SPACING * MAX_SLOPE_TAN;
+    const slopeRange = (reach + STEP_PROFILE_SPACING) * MAX_SLOPE_TAN;
     const position = this.controller.getPosition();
     const foot = this.footY();
-    const profile: (GroundHit | null)[] = [];
-    for (let i = 0; i <= samples; i++) {
-      const d = i * STEP_PROFILE_SPACING;
-      profile.push(
-        this.probeDown(
-          position.x + direction.x * d,
-          position.z + direction.z * d,
-          foot + PLAYER_CONFIG.maxStepHeight + slopeRange + 0.05,
-          foot - slopeRange - 0.05,
-        ),
+    const sample = (d: number) =>
+      this.probeDown(
+        position.x + direction.x * d,
+        position.z + direction.z * d,
+        foot + PLAYER_CONFIG.maxStepHeight + slopeRange + 0.05,
+        foot - slopeRange - 0.05,
       );
-    }
-    const rise = stepUpFromProfile(foot, profile, direction, STEP_PROFILE_SPACING, PLAYER_CONFIG);
-    if (rise === null) return;
+    const rise = findStepUp(foot, sample, direction, reach, PLAYER_CONFIG);
+    if (rise === null) return false;
     // Don't lift into a ceiling.
     const head = position.y + PLAYER_CONFIG.capsuleHeight / 2;
     const lift = rise + this.controller.keepDistance + STEP_CLEARANCE_MARGIN;
-    if (this.probeUp(position.x, position.z, head, head + lift)) return;
+    if (this.probeUp(position.x, position.z, head, head + lift)) return false;
     this.controller.setPosition(position.add(new Vector3(0, lift, 0)));
     this.stepHover = STEP_HOVER_STEPS;
+    return true;
   }
 
   /** Drops the character onto ground just below after walking off a small ledge. */
@@ -315,7 +314,9 @@ export class PlayerController {
       probe,
       keepDistance,
       keepDistance + keepContactTolerance + 0.01,
+      this.settling,
     );
+    this.settling = drop !== null;
     // Ease down over a few steps rather than popping: a climb can leave the feet a few
     // centimetres high, at the edge of Havok's support range.
     if (drop !== null) {
@@ -343,5 +344,6 @@ export class PlayerController {
     this.wasGrounded = false;
     this.rising = false;
     this.stepHover = 0;
+    this.settling = false;
   }
 }

@@ -199,41 +199,131 @@ export function planeRise(normal: Vec3, dx: number, dz: number): number {
   return -(normal.x * dx + normal.z * dz) / normal.y;
 }
 
+/** Distance between the downward rays that map the ground ahead for steps. */
+export const STEP_PROFILE_SPACING = 0.1;
+/** Bisection rounds that locate a step's edge between two rays: 0.1 m / 2^4 ≈ 6 mm. */
+const STEP_EDGE_REFINEMENTS = 4;
+/**
+ * Dips narrower than this (seams, gaps between slabs) are bridged: the capsule's rounded bottom
+ * can't drop into them, so steps are measured from the ground before them.
+ */
+export const STEP_MAX_DIP_WIDTH = 0.3;
+/** Physics hits are single precision: a step exactly at the limit can measure a hair over it. */
+export const STEP_HEIGHT_TOLERANCE = 1e-3;
+
+/** Ground height at `distance` along the direction of travel, or null where a ray found nothing. */
+export type GroundSampler = (distance: number) => GroundHit | null;
+
 /**
  * How far to lift the character onto a step just ahead, or null to leave it to the physics.
  *
- * `profile` is the ground along the direction of travel: `profile[i]` was found by a ray cast
- * down `i * spacing` ahead of the feet (`profile[0]` is under them), null where nothing was hit.
- * Each sample is compared with the slope of the one before it, so the riser of a step is measured
- * where it is, whether ramps run up or down to it. The first rise above the ground's own slope
- * decides: a flat top no taller than the step height is climbed; a ramp, a crest, a wall or a
- * ledge is not.
+ * `sample(d)` casts a ray down `d` ahead of the feet. The ground is walked every
+ * `STEP_PROFILE_SPACING` up to `reach`, each sample compared with the slope of the last good
+ * one, so ramps up or down to a step don't distort it and a missed ray doesn't hide it. A rise
+ * above that slope is located by bisection and measured at its edge. Then:
+ * - a riser onto a flat top within the step height is climbed;
+ * - one onto a slope, or taller than a step, is left to the physics (ramps, walls, ledges);
+ * - one whose top is already under the feet (climbed, or below after a descent) is passed,
+ *   and the scan goes on to the next;
+ * - ground steeper than the walkable limit ends the scan: the physics decides there.
  */
-export function stepUpFromProfile(
+export function findStepUp(
   footY: number,
-  profile: readonly (GroundHit | null)[],
+  sample: GroundSampler,
   direction: Vec2,
-  spacing: number,
-  tuning: Pick<PlayerTuning, 'maxStepHeight'>,
+  reach: number,
+  tuning: Pick<PlayerTuning, 'maxStepHeight' | 'maxSlopeDegrees'>,
 ): number | null {
-  const dx = direction.x * spacing;
-  const dz = direction.z * spacing;
-  for (let i = 1; i < profile.length; i++) {
-    const before = profile[i - 1];
-    const after = profile[i];
-    if (!before || !after) continue;
-    const riser = after.y - (before.y + planeRise(before.normal, dx, dz));
-    if (riser <= MIN_STEP) continue;
-    if (after.normalY < STEP_TOP_MIN_NORMAL_Y || riser > tuning.maxStepHeight) return null;
-    const lift = after.y - footY;
-    // Only ever lift: after walking downhill a step's top can still be below the feet.
-    return lift > MIN_STEP ? lift : null;
+  const minWalkableY = Math.cos((tuning.maxSlopeDegrees * Math.PI) / 180);
+  /** How far `hit` at `d` is above the plane of `base` at `baseD`. */
+  const above = (base: GroundHit, baseD: number, hit: GroundHit, d: number) =>
+    hit.y - (base.y + planeRise(base.normal, direction.x * (d - baseD), direction.z * (d - baseD)));
+
+  let base = sample(0);
+  let baseD = 0;
+  /** Where the ground last fell away below `base`, while deciding if it's a seam or a drop. */
+  let dipD: number | null = null;
+  const count = Math.ceil(reach / STEP_PROFILE_SPACING - 1e-9);
+  for (let i = 1; i <= count; i++) {
+    const d = i * STEP_PROFILE_SPACING;
+    const hit = sample(d);
+    if (!hit) continue;
+    if (!base) {
+      base = hit;
+      baseD = d;
+      continue;
+    }
+    if (base.normalY < minWalkableY) return null;
+    const rise = above(base, baseD, hit, d);
+    if (rise < -MIN_STEP) {
+      // Lower ground: a seam to bridge, or (once it's wide enough) the new floor.
+      dipD ??= d;
+      if (d - dipD < STEP_MAX_DIP_WIDTH) continue;
+      base = hit;
+      baseD = d;
+      dipD = null;
+      continue;
+    }
+    const bridgedDip = dipD !== null;
+    dipD = null;
+    if (rise <= MIN_STEP) {
+      base = hit;
+      baseD = d;
+      continue;
+    }
+    // Something rises between baseD and d: find where. Ground on the base's plane moves the
+    // reference along; samples down in a seam only move the search.
+    let ref = base;
+    let refD = baseD;
+    let lowD = baseD;
+    let dipSeen = bridgedDip;
+    let high = hit;
+    let highD = d;
+    for (let k = 0; k < STEP_EDGE_REFINEMENTS; k++) {
+      const midD = (lowD + highD) / 2;
+      const mid = sample(midD);
+      if (!mid) break;
+      const midRise = above(ref, refD, mid, midD);
+      if (midRise > MIN_STEP) {
+        high = mid;
+        highD = midD;
+      } else {
+        lowD = midD;
+        if (midRise >= -MIN_STEP) {
+          ref = mid;
+          refD = midD;
+        } else {
+          dipSeen = true;
+        }
+      }
+    }
+    // Across a dip the slope can't be trusted to carry on (a ramp may end there), so don't let
+    // it raise the base: measure from the last ground before the dip.
+    const rampRise = planeRise(
+      ref.normal,
+      direction.x * (highD - refD),
+      direction.z * (highD - refD),
+    );
+    const riser = dipSeen
+      ? high.y - (ref.y + Math.min(0, rampRise))
+      : above(ref, refD, high, highD);
+    if (riser > MIN_STEP) {
+      if (high.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
+      if (riser > tuning.maxStepHeight + STEP_HEIGHT_TOLERANCE) return null;
+      const lift = high.y - footY;
+      if (lift > MIN_STEP) return lift;
+    }
+    // A slope change rather than a riser, or a step already under the feet: keep walking.
+    base = hit;
+    baseD = d;
   }
   return null;
 }
 
 /** Extra gap allowed under the feet on flat ground before the character is settled down. */
 export const SETTLE_SLACK = 0.02;
+/** Close enough to the clearance to stop settling. */
+export const SETTLE_DONE = 0.002;
 
 /**
  * How far to lower a supported character so its feet rest `clearance` above flat ground, or null
@@ -245,12 +335,15 @@ export function settleDistance(
   probe: GroundProbe | null,
   clearance: number,
   maxGap: number,
+  /** Already settling: finish the last few millimetres rather than stopping at the slack. */
+  active = false,
 ): number | null {
   if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
   const gap = footY - probe.y;
   // A gap wider than the physics' support range means the support isn't this floor (the
   // capsule is resting on a curb's edge, say): leave it.
-  return gap > clearance + SETTLE_SLACK && gap <= maxGap ? gap - clearance : null;
+  const start = clearance + (active ? SETTLE_DONE : SETTLE_SLACK);
+  return gap > start && gap <= maxGap ? gap - clearance : null;
 }
 
 /**
