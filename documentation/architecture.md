@@ -61,7 +61,8 @@ apps/client/src/
   walking off an edge (coyote time, 100 ms). In the air the player keeps momentum and has
   limited control.
 - Steps up to `maxStepHeight` are climbed by probing the ground ahead and lifting the capsule;
-  small drops and slope crests snap back to the ground. Only a jump leaves the ground on purpose.
+  small drops and slope crests snap back to the ground, and landings settle to the same foot
+  clearance. Only a jump leaves the ground on purpose.
 - Staircases use an invisible ramp collider through the step edges. A capsule on real step
   geometry rocks on each edge and loses speed.
 - The camera casts a ray against the `WORLD` layer only, so it never collides with the player.

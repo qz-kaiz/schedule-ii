@@ -112,11 +112,44 @@ export interface MotorInput {
 }
 
 /** The velocity the character should have after one fixed step of `dt` seconds. */
+/**
+ * Speed into or out of the ground above which a velocity isn't "moving along the surface":
+ * landing, or leaving a slope. Then only the horizontal part counts as ground speed.
+ */
+export const SURFACE_CONTACT_SPEED = 0.5;
+
+/**
+ * The horizontal velocity that carries the character's speed along the ground. On a slope the
+ * velocity is tilted, so its horizontal part alone is slower than the speed actually moving; that
+ * part is scaled back up to the in-plane speed. Speed into or out of the surface (landing,
+ * launching) is never turned into ground speed.
+ */
+export function groundVelocity(velocity: Vec3, normal: Vec3): Vec2 {
+  const horizontal = { x: velocity.x, z: velocity.z };
+  const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+  const length = Math.hypot(normal.x, normal.y, normal.z);
+  if (horizontalSpeed === 0 || length === 0 || (normal.x === 0 && normal.z === 0)) {
+    return horizontal;
+  }
+  const n = { x: normal.x / length, y: normal.y / length, z: normal.z / length };
+  const into = velocity.x * n.x + velocity.y * n.y + velocity.z * n.z;
+  if (Math.abs(into) > SURFACE_CONTACT_SPEED) return horizontal;
+  const inPlane = Math.hypot(
+    velocity.x - into * n.x,
+    velocity.y - into * n.y,
+    velocity.z - into * n.z,
+  );
+  const k = inPlane / horizontalSpeed;
+  return { x: velocity.x * k, z: velocity.z * k };
+}
+
 export function nextVelocity(input: MotorInput, dt: number, tuning: PlayerTuning): Vec3 {
   const direction = cameraRelativeDirection(input.intent, input.cameraYaw);
   const speed = input.intent.sprint ? tuning.sprintSpeed : tuning.walkSpeed;
   const target = { x: direction.x * speed, z: direction.z * speed };
-  const current = { x: input.velocity.x, z: input.velocity.z };
+  const current = input.grounded
+    ? groundVelocity(input.velocity, input.surfaceNormal)
+    : { x: input.velocity.x, z: input.velocity.z };
   const hasInput = direction.x !== 0 || direction.z !== 0;
 
   if (input.grounded && !input.jump) {
@@ -162,10 +195,41 @@ export function stepUpHeight(
   footY: number,
   probe: GroundProbe | null,
   tuning: Pick<PlayerTuning, 'maxStepHeight'>,
+  slopeRise = 0,
 ): number | null {
   if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
   const rise = probe.y - footY;
-  return rise > MIN_STEP && rise <= tuning.maxStepHeight ? rise : null;
+  // On a slope, ground ahead is expected `slopeRise` higher. Only a jump above that is a step;
+  // a flat platform at the top of a ramp is a crest to walk over, not a step to climb.
+  if (rise - slopeRise <= MIN_STEP) return null;
+  return rise <= tuning.maxStepHeight ? rise : null;
+}
+
+/**
+ * How much higher the ground `(dx, dz)` away is on the plane with `normal`: the rise a step
+ * must beat to count as a step when walking on a slope.
+ */
+export function planeRise(normal: Vec3, dx: number, dz: number): number {
+  if (!(normal.y > 1e-6)) return 0;
+  return -(normal.x * dx + normal.z * dz) / normal.y;
+}
+
+/** Extra gap allowed under the feet on flat ground before the character is settled down. */
+export const SETTLE_SLACK = 0.02;
+
+/**
+ * How far to lower a supported character so its feet rest `clearance` above flat ground, or null
+ * to leave it. Havok counts ground within its contact tolerance as support, so a landing can stop
+ * visibly above the floor. Only flat ground is settled; on slopes the capsule rests off-center.
+ */
+export function settleDistance(
+  footY: number,
+  probe: GroundProbe | null,
+  clearance: number,
+): number | null {
+  if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
+  const gap = footY - probe.y;
+  return gap > clearance + SETTLE_SLACK ? gap - clearance : null;
 }
 
 /**
