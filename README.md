@@ -5,8 +5,9 @@ TypeScript. You start broke in a tiny apartment and grow an underground empire o
 arcade-style products: cultivate, fill orders, buy property, hire staff, automate, and keep the
 heat down.
 
-> **Status:** foundation (roadmap steps 1–3). The client boots a placeholder Babylon scene with a
-> performance overlay driven by the real simulation. Gameplay arrives in later steps.
+> **Status:** foundation plus player and camera (roadmap steps 1–3 and plan phase 2). You walk,
+> sprint and jump a placeholder character around a physics test yard with a third-person camera.
+> Gameplay systems arrive in later steps.
 
 ## Requirements
 
@@ -21,9 +22,20 @@ pnpm install
 pnpm dev            # client at http://localhost:5173
 ```
 
-You should see a green ground plane, a spinning orange block, and an overlay in the top-left with
-FPS, the renderer (WebGPU, or WebGL2 as a fallback), the in-game clock ticking one game minute per
-real second, cash, level and heat. Add `?renderer=webgl` to the URL to force WebGL2.
+You should see a test yard (stairs, ramps, a curb, a ledge, crates) with a placeholder character.
+The overlay in the top-left shows FPS, the renderer (WebGPU, or WebGL2 as a fallback), the in-game
+clock ticking one game minute per real second, cash, level, heat and the player's position. Add
+`?renderer=webgl` to the URL to force WebGL2.
+
+| Control           | Action                                                     |
+| ----------------- | ---------------------------------------------------------- |
+| W A S D / arrows  | Move, relative to the camera                               |
+| Shift             | Sprint                                                     |
+| Space             | Jump                                                       |
+| Click, then mouse | Look around (pointer lock; Esc releases). Or drag to look. |
+| Mouse wheel       | Zoom the camera                                            |
+
+Key bindings, speeds and camera limits live in `packages/game-data/src/player.ts`.
 
 ## Scripts
 
@@ -39,7 +51,7 @@ Run from the repo root.
 | `pnpm format`        | Prettier write; `pnpm format:check` to verify                        |
 | `pnpm test`          | All Vitest unit tests                                                |
 | `pnpm test:coverage` | Unit tests with coverage (simulation must stay above 90% lines)      |
-| `pnpm test:e2e`      | Playwright smoke test: builds, serves, checks the scene boots        |
+| `pnpm test:e2e`      | Playwright: builds, serves, checks boot, walking and jumping         |
 | `pnpm check`         | Format check, lint, typecheck and tests in one go                    |
 
 Before the first `pnpm test:e2e`, install a browser once with

@@ -37,6 +37,38 @@
 ESLint enforces the headless rule: anything under `packages/` that imports Babylon.js or React
 fails lint.
 
+## Player, camera and physics
+
+```
+apps/client/src/
+  engine/createGame.ts      builds the scene and runs one frame: simulation, player, camera, render
+  engine/physics.ts         loads Havok (WebAssembly) once; collision layers WORLD and PLAYER
+  player/input.ts           keyboard state from KEY_BINDINGS; queued presses for jump
+  player/movement.ts        pure movement rules: acceleration, slopes, jump buffer, coyote time
+  player/playerController.ts  Havok character controller stepped at a fixed 60 Hz
+  player/avatar.ts          placeholder character mesh
+  camera/cameraMath.ts      pure orbit, zoom, collision distance and avatar fade rules
+  camera/thirdPersonCamera.ts  mouse look, wheel zoom, raycast against WORLD
+  world/testYard.ts         grey-box course for tuning movement
+```
+
+- The player moves with Babylon's `PhysicsCharacterController` on **Havok**, stepped at a fixed
+  60 Hz with the simulation's `FixedTickLoop`. Rendering interpolates between the last two
+  steps, so motion looks smooth and plays the same at any frame rate.
+- Movement and camera rules are pure functions (`movement.ts`, `cameraMath.ts`) with unit
+  tests. The Babylon classes only feed them input and apply their results.
+- Movement is camera-relative. Jump presses are buffered (120 ms) and allowed briefly after
+  walking off an edge (coyote time, 100 ms). In the air the player keeps momentum and has
+  limited control.
+- Steps up to `maxStepHeight` are climbed by probing the ground ahead and lifting the capsule;
+  small drops and slope crests snap back to the ground. Only a jump leaves the ground on purpose.
+- Staircases use an invisible ramp collider through the step edges. A capsule on real step
+  geometry rocks on each edge and loses speed.
+- The camera casts a ray against the `WORLD` layer only, so it never collides with the player.
+  It snaps in at once when blocked and eases back out, and fades the avatar when very close.
+- All tuning (speeds, jump height, slope limit, camera distances, FOV, bindings) lives in
+  `packages/game-data/src/player.ts`.
+
 ## Money
 
 All money in the simulation is **integer cents** (`Cents`) to avoid floating-point drift.

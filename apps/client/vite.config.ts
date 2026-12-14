@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   server: { port: 5173, strictPort: true },
+  // Havok ships WebAssembly; pre-bundling would separate the JS from its .wasm file.
+  optimizeDeps: { exclude: ['@babylonjs/havok'] },
   preview: { port: 4173, strictPort: true },
   build: {
     target: 'es2022',

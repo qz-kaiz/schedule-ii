@@ -9,3 +9,4 @@ export * from './districts';
 export * from './vehicles';
 export * from './palette';
 export * from './lookup';
+export * from './player';
