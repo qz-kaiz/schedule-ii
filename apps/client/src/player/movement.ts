@@ -186,37 +186,50 @@ export const STEP_TOP_MIN_NORMAL_Y = 0.98;
 /** Ledges lower than this are left to the capsule, which rolls over them on its own. */
 export const MIN_STEP = 0.03;
 
-/**
- * How far to lift the character onto a step just ahead, or null to leave it. `probe` is what a
- * ray cast down in front of the character found. Only flat tops within the step height qualify,
- * so ramps and walls are left to the physics.
- */
-export function stepUpHeight(
-  footY: number,
-  probe: GroundProbe | null,
-  tuning: Pick<PlayerTuning, 'maxStepHeight'>,
-  slopeRise = 0,
-): number | null {
-  if (!probe || probe.normalY < STEP_TOP_MIN_NORMAL_Y) return null;
-  const rise = probe.y - footY;
-  // Only ever lift: ground below the feet (walking downhill) is never a step.
-  if (rise <= MIN_STEP) return null;
-  // On a slope, ground ahead is expected `slopeRise` higher. Only a jump above that is a step;
-  // a flat platform at the top of a ramp is a crest to walk over, not a step to climb. The
-  // ramp may end before the probe point, so this underestimates a real step, never inflates it.
-  const aboveSlope = rise - slopeRise;
-  if (aboveSlope <= MIN_STEP || aboveSlope > tuning.maxStepHeight) return null;
-  // The lift also covers the slope still between the feet and the step.
-  return rise <= tuning.maxStepHeight + Math.max(0, slopeRise) ? rise : null;
+/** A downward probe hit with the surface's full normal, for following a slope. */
+export interface GroundHit extends GroundProbe {
+  normal: Vec3;
 }
 
 /**
- * How much higher the ground `(dx, dz)` away is on the plane with `normal`: the rise a step
- * must beat to count as a step when walking on a slope.
+ * How much higher the ground `(dx, dz)` away is on the plane with `normal`.
  */
 export function planeRise(normal: Vec3, dx: number, dz: number): number {
   if (!(normal.y > 1e-6)) return 0;
   return -(normal.x * dx + normal.z * dz) / normal.y;
+}
+
+/**
+ * How far to lift the character onto a step just ahead, or null to leave it to the physics.
+ *
+ * `profile` is the ground along the direction of travel: `profile[i]` was found by a ray cast
+ * down `i * spacing` ahead of the feet (`profile[0]` is under them), null where nothing was hit.
+ * Each sample is compared with the slope of the one before it, so the riser of a step is measured
+ * where it is, whether ramps run up or down to it. The first rise above the ground's own slope
+ * decides: a flat top no taller than the step height is climbed; a ramp, a crest, a wall or a
+ * ledge is not.
+ */
+export function stepUpFromProfile(
+  footY: number,
+  profile: readonly (GroundHit | null)[],
+  direction: Vec2,
+  spacing: number,
+  tuning: Pick<PlayerTuning, 'maxStepHeight'>,
+): number | null {
+  const dx = direction.x * spacing;
+  const dz = direction.z * spacing;
+  for (let i = 1; i < profile.length; i++) {
+    const before = profile[i - 1];
+    const after = profile[i];
+    if (!before || !after) continue;
+    const riser = after.y - (before.y + planeRise(before.normal, dx, dz));
+    if (riser <= MIN_STEP) continue;
+    if (after.normalY < STEP_TOP_MIN_NORMAL_Y || riser > tuning.maxStepHeight) return null;
+    const lift = after.y - footY;
+    // Only ever lift: after walking downhill a step's top can still be below the feet.
+    return lift > MIN_STEP ? lift : null;
+  }
+  return null;
 }
 
 /** Extra gap allowed under the feet on flat ground before the character is settled down. */
