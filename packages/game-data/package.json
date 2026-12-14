@@ -1,0 +1,13 @@
+{
+  "name": "@schedule-ii/game-data",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed, code-free balance data for Schedule II: products, stations, properties, roles, heat, districts, palette.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
