@@ -67,7 +67,7 @@ apps/client/src/
   to the same foot clearance. Only a jump leaves the ground on purpose.
 - Staircases use an invisible ramp collider through the step edges. A capsule on real step
   geometry rocks on each edge and loses speed.
-- The camera casts a ray against the `WORLD` layer only, so it never collides with the player.
+- The camera casts a ray against the `WORLD` and `CAMERA_ONLY` layers, so it never collides with the player.
   It snaps in at once when blocked and eases back out, and fades the avatar when very close.
 - All tuning (speeds, jump height, slope limit, camera distances, FOV, bindings) lives in
   `packages/game-data/src/player.ts`.

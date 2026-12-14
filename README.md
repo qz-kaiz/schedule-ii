@@ -5,9 +5,8 @@ TypeScript. You start broke in a tiny apartment and grow an underground empire o
 arcade-style products: cultivate, fill orders, buy property, hire staff, automate, and keep the
 heat down.
 
-> **Status:** foundation plus player and camera (roadmap steps 1–3 and plan phase 2). You walk,
-> sprint and jump a placeholder character around a physics test yard with a third-person camera.
-> Gameplay systems arrive in later steps.
+> **Phase 3 in progress.** The first playable block includes a furnished starter apartment
+> and a crossing to SUNSTOP. The shop is currently an exterior only.
 
 ## Requirements
 
@@ -22,7 +21,7 @@ pnpm install
 pnpm dev            # client at http://localhost:5173
 ```
 
-You should see a test yard (stairs, ramps, a curb, a ledge, crates) with a placeholder character.
+You start at home. Hold W to cross the street and S to return. Open ?world=yard for the physics course.
 The overlay in the top-left shows FPS, the renderer (WebGPU, or WebGL2 as a fallback), the in-game
 clock ticking one game minute per real second, cash, level, heat and the player's position. Add
 `?renderer=webgl` to the URL to force WebGL2.

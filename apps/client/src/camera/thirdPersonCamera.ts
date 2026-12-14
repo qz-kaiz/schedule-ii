@@ -117,7 +117,7 @@ export class ThirdPersonCamera {
     this.rayEnd.set(this.target.x + offset.x, this.target.y + offset.y, this.target.z + offset.z);
     this.rayResult.reset();
     this.physics.raycast(this.target, this.rayEnd, this.rayResult, {
-      collideWith: COLLISION_LAYER.WORLD,
+      collideWith: COLLISION_LAYER.WORLD | COLLISION_LAYER.CAMERA_ONLY,
     });
     return this.rayResult.hasHit
       ? Vector3.Distance(this.target, this.rayResult.hitPointWorld)

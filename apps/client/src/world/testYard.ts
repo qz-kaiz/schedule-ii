@@ -1,16 +1,10 @@
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate';
-import { PhysicsShapeType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin';
 import type { Scene } from '@babylonjs/core/scene';
-import { PALETTE, PLAYER_CONFIG, type PaletteKey } from '@schedule-ii/game-data';
+import { PALETTE, PLAYER_CONFIG } from '@schedule-ii/game-data';
 import { degToRad } from '@schedule-ii/shared';
-import { COLLISION_LAYER } from '../engine/physics';
-
+import { buildWorld, type BoxSpec } from './buildWorld';
 /**
  * A movement test course until the starter neighborhood (phase 3) replaces it. Each feature
  * exercises one rule: a curb under the step height, a ledge that needs a jump, stairs, a walkable
@@ -18,29 +12,6 @@ import { COLLISION_LAYER } from '../engine/physics';
  */
 export const YARD_SIZE = 60;
 export const SPAWN_POINT = new Vector3(0, 0, -4);
-
-interface BoxSpec {
-  name: string;
-  /** Width (x), height (y), depth (z) in meters. */
-  size: [number, number, number];
-  /** Center position. */
-  at: [number, number, number];
-  /** Tilt around X in degrees, for ramps. */
-  tiltX?: number;
-  color: PaletteKey;
-  shade?: number;
-  /** Rendered. Default true; false makes an invisible collider. */
-  visible?: boolean;
-  /** Collides. Default true; false makes decoration only. */
-  solid?: boolean;
-}
-
-export interface TestYard {
-  /** Static meshes that cast shadows. */
-  shadowCasters: Mesh[];
-  ground: Mesh;
-  dispose(): void;
-}
 
 /** A walkable ramp rising `rise` meters at `degrees`, starting at `zStart` going +Z. */
 function ramp(name: string, x: number, zStart: number, rise: number, degrees: number): BoxSpec {
@@ -169,60 +140,6 @@ function checkerTexture(scene: Scene): DynamicTexture {
   return texture;
 }
 
-function addStatic(mesh: Mesh, scene: Scene): PhysicsAggregate {
-  const aggregate = new PhysicsAggregate(mesh, PhysicsShapeType.BOX, { mass: 0 }, scene);
-  aggregate.shape.filterMembershipMask = COLLISION_LAYER.WORLD;
-  return aggregate;
-}
-
-export function createTestYard(scene: Scene): TestYard {
-  const disposables: { dispose(): void }[] = [];
-  const materials = new Map<string, StandardMaterial>();
-  const material = (color: PaletteKey, shade = 1): StandardMaterial => {
-    const key = `${color}:${shade}`;
-    let mat = materials.get(key);
-    if (!mat) {
-      mat = new StandardMaterial(`yard-${key}`, scene);
-      mat.diffuseColor = Color3.FromHexString(PALETTE[color].hex).scale(shade);
-      mat.specularColor = Color3.Black();
-      materials.set(key, mat);
-      disposables.push(mat);
-    }
-    return mat;
-  };
-
-  // The ground is a thick box so fast falls can't tunnel through it.
-  const ground = CreateBox('ground', { width: YARD_SIZE, height: 1, depth: YARD_SIZE }, scene);
-  ground.position.y = -0.5;
-  const groundMat = new StandardMaterial('yard-ground', scene);
-  groundMat.diffuseTexture = checkerTexture(scene);
-  groundMat.specularColor = Color3.Black();
-  ground.material = groundMat;
-  ground.receiveShadows = true;
-  disposables.push(ground, groundMat, addStatic(ground, scene));
-
-  const shadowCasters: Mesh[] = [];
-  for (const spec of layout()) {
-    const [width, height, depth] = spec.size;
-    const mesh = CreateBox(spec.name, { width, height, depth }, scene);
-    mesh.position.set(...spec.at);
-    if (spec.tiltX) mesh.rotation.x = degToRad(spec.tiltX);
-    disposables.push(mesh);
-    if (spec.visible === false) {
-      mesh.isVisible = false;
-    } else {
-      mesh.material = material(spec.color, spec.shade);
-      mesh.receiveShadows = true;
-      shadowCasters.push(mesh);
-    }
-    if (spec.solid !== false) disposables.push(addStatic(mesh, scene));
-  }
-
-  return {
-    shadowCasters,
-    ground,
-    dispose: () => {
-      for (const d of disposables.reverse()) d.dispose();
-    },
-  };
+export function createTestYard(scene: Scene) {
+  return buildWorld(scene, layout(), YARD_SIZE, 0, 0, checkerTexture(scene));
 }

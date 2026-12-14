@@ -11,6 +11,7 @@ import type { Simulation } from '@schedule-ii/simulation';
 import { ThirdPersonCamera } from '../camera/thirdPersonCamera';
 import { KeyboardInput } from '../player/input';
 import { PlayerController, type PlayerDebugState } from '../player/playerController';
+import { HOME_SPAWN, createStarterStreet } from '../world/starterStreet';
 import { SPAWN_POINT, createTestYard } from '../world/testYard';
 import { enablePhysics } from './physics';
 
@@ -43,7 +44,7 @@ function addLights(scene: Scene): ShadowGenerator {
 }
 
 /**
- * Builds the scene: physics, the movement test yard, the player and the third-person camera.
+ * Builds the scene: physics, the selected world, the player and the third-person camera.
  * Async because Havok's WebAssembly has to load first.
  */
 export async function createGame(
@@ -52,15 +53,16 @@ export async function createGame(
   simulation: Simulation,
 ): Promise<Game> {
   const scene = new Scene(engine);
-  scene.clearColor = Color4.FromHexString(`${PALETTE.midnightNavy.hex}FF`);
+  const yard = new URLSearchParams(window.location.search).get('world') === 'yard';
+  scene.clearColor = Color4.FromHexString(yard ? PALETTE.midnightNavy.hex + 'FF' : '#A9D7EBFF');
   const physics = await enablePhysics(scene);
 
   const shadows = addLights(scene);
-  const yard = createTestYard(scene);
-  for (const mesh of yard.shadowCasters) shadows.addShadowCaster(mesh);
+  const world = yard ? createTestYard(scene) : createStarterStreet(scene);
+  for (const mesh of world.shadowCasters) shadows.addShadowCaster(mesh);
 
   const input = new KeyboardInput(window);
-  const player = new PlayerController(scene, physics, input, SPAWN_POINT);
+  const player = new PlayerController(scene, physics, input, yard ? SPAWN_POINT : HOME_SPAWN);
   for (const mesh of player.avatar.meshes) shadows.addShadowCaster(mesh);
   const camera = new ThirdPersonCamera(scene, canvas, physics);
 
@@ -78,7 +80,7 @@ export async function createGame(
       camera.dispose();
       player.dispose();
       input.dispose();
-      yard.dispose();
+      world.dispose();
       scene.dispose();
     },
   };

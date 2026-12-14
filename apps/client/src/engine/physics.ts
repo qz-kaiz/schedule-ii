@@ -13,6 +13,7 @@ import { PLAYER_CONFIG } from '@schedule-ii/game-data';
 export const COLLISION_LAYER = {
   WORLD: 1 << 0,
   PLAYER: 1 << 1,
+  CAMERA_ONLY: 1 << 2,
 } as const;
 
 let havok: Promise<unknown> | undefined;

@@ -28,7 +28,7 @@ test('walks forward and jumps with physics', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
-  await page.goto('/?renderer=webgl');
+  await page.goto('/?renderer=webgl&world=yard');
   await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 15_000 });
   const [startX, startY, startZ] = await playerPosition(page);
   // Spawned on the ground, not inside it or falling through it.
@@ -50,4 +50,20 @@ test('walks forward and jumps with physics', async ({ page }) => {
   await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 3_000 });
 
   expect(errors).toEqual([]);
+});
+
+test('walks from home across the street and back over both curbs', async ({ page }) => {
+  await page.goto('/?renderer=webgl');
+  await expect(page.getByTestId('player-grounded')).toHaveText('ground', { timeout: 15000 });
+  expect((await playerPosition(page))[2]).toBeCloseTo(-3.45, 0);
+  await page.keyboard.down('w');
+  await expect
+    .poll(async () => (await playerPosition(page))[2], { timeout: 15000 })
+    .toBeGreaterThan(11.6);
+  await page.keyboard.up('w');
+  await page.keyboard.down('s');
+  await expect
+    .poll(async () => (await playerPosition(page))[2], { timeout: 15000 })
+    .toBeLessThan(-1);
+  await page.keyboard.up('s');
 });

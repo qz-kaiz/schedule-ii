@@ -15,7 +15,7 @@ still says "Green District", which was a working title.
 | ----------------------- | ------------------------------------------------------------------------------------------------------ |
 | 1. Planning             | Mostly done: design plan, architecture notes, palette in `game-data`. No concept art.                  |
 | 2. Engine foundation    | Done and pushed to `main`. The step assist has known edge cases (see "Known issues").                  |
-| 3. Starter neighborhood | **Next.** Only a grey-box test yard exists.                                                            |
+| 3. Starter neighborhood | In progress. Apartment and first street playable.                                                      |
 | 4. Interactions         | Partly: inventory logic in the simulation. No inventory UI, furniture or object interaction.           |
 | 5. Business simulation  | Partly: money in integer cents, sales, XP and levels, game clock. No production stations or orders.    |
 | 6. Heat and events      | Partly: heat meter, tiers, decay, bust penalties. No encounters or pursuit.                            |
@@ -26,13 +26,26 @@ still says "Green District", which was a working title.
 
 What works in the browser today: the game boots on WebGPU (WebGL2 fallback, or force it with
 `?renderer=webgl`). You walk (WASD), sprint (Shift), jump (Space), look (click for pointer lock,
-or drag) and zoom (wheel) around a test yard with stairs, ramps, a curb, a ledge and crates. A
+or drag) and zoom (wheel) around the first block or use `?world=yard` for a test yard with stairs, ramps, a curb, a ledge and crates. A
 headless simulation runs the clock, cash, inventory, XP and heat, shown in the overlay.
 
 Last verified on `main` at `17fd4e3`: `pnpm check` passes (200 unit tests), both Playwright
 tests pass, and a scripted run of the yard course had no airborne frames.
 
-## Git state
+## Phase 3 review
+
+Codex leads design, implementation and testing. Claude reviews the changes before integration.
+Compare the local branch against main. Keep pushes subject to owner approval.
+
+- Start in the 5 × 7 m apartment. Hold W to cross to SUNSTOP, then S to return.
+- Check camera behavior while turning and reversing at the doorway. A camera-only collider
+  keeps the view out of the lintel. The player can pass freely.
+- Check the yard with `?world=yard`. Both maps use the same static box builder.
+- Verified in Chrome on WebGL2. All 200 unit tests and three browser tests passed.
+- Only the first block is playable. Fixtures are static, the shop is a facade, and the
+  boundary walls are temporary. The external Word tracker still reflects the phase 2 baseline.
+
+## Phase 2 Git state
 
 - `main` is pushed to `origin/main`. It holds phase 2 plus four rounds of review fixes and this
   file.
@@ -155,9 +168,8 @@ The plan lives outside the repo:
 
 ## Next steps
 
-1. Start phase 3, the starter neighborhood (section 22: a 150 × 150 m neighborhood with an
-   apartment, one purchasable property, a park and a shop). Begin with the player's apartment
-   and its street.
+1. Continue phase 3, the starter neighborhood (section 22: a 150 × 150 m neighborhood with an
+   apartment, one purchasable property, a park and a shop). Next, build the shop interior.
    - Keep steps and curbs on flat ground (see "Known issues").
    - Keep the stair-ramp collider pattern.
 
