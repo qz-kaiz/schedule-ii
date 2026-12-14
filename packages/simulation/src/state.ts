@@ -63,8 +63,10 @@ export interface GameState {
     totalXp: number;
   };
   heat: {
-    /** 0–100 heat meter. */
+    /** 0–100 heat meter, always a whole number of millionths (fixed-point, see systems/heat). */
     value: number;
+    /** Fraction of a millionth of decay carried to the next tick so rounding never adds up. */
+    decayCarry: number;
     tierId: HeatTierId;
     timesBusted: number;
     /** While set, business actions are blocked until this game second. */
@@ -95,7 +97,13 @@ export function createInitialState(options: InitialStateOptions = {}): GameState
     },
     inventory: { capacity: INVENTORY_CONFIG.startingCapacity, stacks: [] },
     progression: { level: 1, xpIntoLevel: 0, totalXp: 0 },
-    heat: { value: 0, tierId: getHeatTier(0).id, timesBusted: 0, businessLockedUntil: null },
+    heat: {
+      value: 0,
+      decayCarry: 0,
+      tierId: getHeatTier(0).id,
+      timesBusted: 0,
+      businessLockedUntil: null,
+    },
   };
 }
 

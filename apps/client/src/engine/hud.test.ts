@@ -27,6 +27,13 @@ describe('readHud', () => {
     expect(readHud(sim.state).heat).toBe(19);
   });
 
+  it('agrees with the simulation tier after decay', () => {
+    const sim = new Simulation();
+    sim.dispatch({ type: 'add-heat', amount: 40.3 });
+    for (let tick = 0; tick < 20; tick++) sim.step();
+    expect(readHud(sim.state)).toMatchObject({ heat: 40, heatTier: 'suspicious' });
+  });
+
   it('formats fps', () => {
     expect(formatFps(59.6)).toBe('60');
     expect(formatFps(Number.POSITIVE_INFINITY)).toBe('–');

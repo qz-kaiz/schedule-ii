@@ -1,4 +1,5 @@
 import { getHeatTier } from '@schedule-ii/game-data';
+import { SeededRng } from '@schedule-ii/shared';
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from './events';
 import { FixedTickLoop } from './loop';
@@ -43,6 +44,58 @@ describe('review regressions', () => {
       const uninterrupted = unlockTick(null);
       expect(unlockTick(2)).toBe(uninterrupted);
       expect(unlockTick(Math.floor(uninterrupted / 2))).toBe(uninterrupted);
+    },
+  );
+
+  it('keeps heat exact over a long session of decay and small gains', () => {
+    const sim = new Simulation();
+    sim.dispatch({ type: 'add-heat', amount: 70 });
+    // 100 ticks in the wanted tier decay exactly 1 heat, which the +1 puts back.
+    for (let round = 0; round < 1_000; round++) {
+      for (let tick = 0; tick < 100; tick++) sim.step();
+      sim.dispatch({ type: 'add-heat', amount: 1 });
+    }
+    expect(sim.state.heat.value).toBe(70);
+    sim.dispatch({ type: 'add-heat', amount: 30 });
+    expect(sim.state.heat.timesBusted).toBe(1);
+  });
+
+  it.each([6, 7, 9, 10, 30])('decays by exactly rate × time at %i Hz', (ticksPerSecond) => {
+    const sim = new Simulation({ ticksPerSecond });
+    sim.dispatch({ type: 'add-heat', amount: 10 });
+    // Quiet tier: 0.25 heat per game minute; 4 real seconds is 4 game minutes.
+    for (let i = 0; i < 4 * ticksPerSecond; i++) sim.step();
+    expect(sim.state.heat.value).toBe(9);
+  });
+
+  it('shows the same heat in the HUD value and the tier', () => {
+    const sim = new Simulation();
+    sim.dispatch({ type: 'add-heat', amount: 40.3 });
+    for (let tick = 0; tick < 20; tick++) sim.step();
+    // Suspicious decays 0.15 per game minute; 20 ticks is 2 game minutes, so exactly 40.
+    expect(sim.state.heat.value).toBe(40);
+    expect(Math.floor(sim.state.heat.value)).toBeGreaterThanOrEqual(40);
+    expect(sim.state.heat.tierId).toBe('suspicious');
+  });
+
+  it.each([6, 7, 9, 10, 60])(
+    'keeps heat exact and the tier consistent under random play at %i Hz',
+    (ticksPerSecond) => {
+      const rng = new SeededRng(ticksPerSecond);
+      const sim = new Simulation({ ticksPerSecond });
+      for (let i = 0; i < 5_000; i++) {
+        const roll = rng.next();
+        const amount = Math.round(rng.next() * 500) / 100; // 0.00–5.00, like product heat
+        if (roll < 0.3) sim.dispatch({ type: 'add-heat', amount: amount || 0.01 });
+        else if (roll < 0.4) sim.dispatch({ type: 'reduce-heat', amount: amount || 0.01 });
+        else for (let t = 0; t < 1 + Math.floor(rng.next() * 50); t++) sim.step();
+
+        const { value, tierId } = sim.state.heat;
+        expect(Math.round(value * 1_000_000) / 1_000_000).toBe(value);
+        expect(tierId).toBe(getHeatTier(value).id);
+        expect(Math.floor(value)).toBeGreaterThanOrEqual(getHeatTier(value).min);
+        expect(value).toBeLessThan(100);
+      }
     },
   );
 
