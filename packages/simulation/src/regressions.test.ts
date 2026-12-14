@@ -1,4 +1,4 @@
-import { getHeatTier } from '@schedule-ii/game-data';
+import { BUSTED_PENALTY, getHeatTier } from '@schedule-ii/game-data';
 import { SeededRng } from '@schedule-ii/shared';
 import { describe, expect, it } from 'vitest';
 import type { SimEvent } from './events';
@@ -119,8 +119,8 @@ describe('review regressions', () => {
     const saved = sim.snapshot();
     saved.heat.value = 99.508333;
     sim.load(saved);
-    sim.step(); // critical tier owes 8,333.33 millionths; 8,333 is applied, 0.33 carried
-    expect(sim.state.heat.value).toBe(99.5);
+    sim.step(); // critical tier decays 8,333.33 millionths: true heat 99.4999996667
+    expect(sim.state.heat.value).toBe(99.499999); // stored rounded down; 0.67 in the carry
     sim.dispatch({ type: 'add-item', itemId: 'backyard-blue', quantity: 1, quality: 50 });
     sim.dispatch({ type: 'sell-product', productId: 'backyard-blue', quantity: 1 }); // +0.5 heat
     expect(sim.state.heat.timesBusted).toBe(0);
@@ -128,6 +128,93 @@ describe('review regressions', () => {
     expect(sim.state.heat.tierId).toBe('critical');
     sim.dispatch({ type: 'add-heat', amount: 0.000001 });
     expect(sim.state.heat.timesBusted).toBe(1);
+  });
+
+  it('busts when true heat reaches exactly 100 through carried decay', () => {
+    const sim = new Simulation({ ticksPerSecond: 6 });
+    const saved = sim.snapshot();
+    saved.heat.value = 99.508333;
+    sim.load(saved);
+    sim.step();
+    sim.dispatch({ type: 'add-heat', amount: 0.5 });
+    expect(sim.state.heat.timesBusted).toBe(0);
+    sim.step();
+    sim.step();
+    // 99.508333 − 3 × 0.0083333… + 0.5 = 99.983333 exactly, so +0.016667 is exactly 100.
+    expect(sim.state.heat.value).toBe(99.983333);
+    sim.dispatch({ type: 'add-heat', amount: 0.016667 });
+    expect(sim.state.heat.timesBusted).toBe(1);
+  });
+
+  it('never rounds legacy fractional heat up into the busted tier', () => {
+    const legacy = new Simulation().snapshot();
+    legacy.heat.value = 99.9999997;
+    legacy.heat.tierId = 'critical';
+    delete (legacy.heat as Partial<GameState['heat']>).decayCarry;
+    const sim = new Simulation({ state: legacy });
+    expect(sim.state.heat.tierId).toBe('critical');
+    expect(sim.state.heat.value).toBeLessThan(100);
+    for (let tick = 0; tick < 40; tick++) sim.step();
+    expect(sim.state.heat.value).toBeLessThan(99.9);
+    expect(sim.state.heat.tierId).toBe('critical');
+    expect(sim.state.heat.timesBusted).toBe(0);
+  });
+
+  it.each([6, 7, 9, 10, 60])(
+    'matches an exact rational model of heat under random play at %i Hz',
+    (ticksPerSecond) => {
+      // Reference: true heat as an exact fraction n / DEN. Decay per tick is
+      // rate (hundredths) × game minutes per tick (1 / tps) and gains are whole millionths,
+      // so DEN = 1e6 × 100 × tps represents every step exactly.
+      const MICRO = 1_000_000n;
+      const tps = BigInt(ticksPerSecond);
+      const DEN = MICRO * 100n * tps;
+      const fromMicro = (micro: number) => (BigInt(micro) * DEN) / MICRO;
+      const floorMicro = (n: bigint) => Number((n * MICRO) / DEN);
+      const max = 100n * DEN;
+      let n = 0n;
+      let refBusts = 0;
+
+      const rng = new SeededRng(ticksPerSecond * 7919);
+      const sim = new Simulation({ ticksPerSecond });
+      for (let i = 0; i < 20_000; i++) {
+        const roll = rng.next();
+        const micro = 1 + Math.floor(rng.next() * 5_000_000); // 0.000001–5 heat
+        if (roll < 0.3) {
+          sim.dispatch({ type: 'add-heat', amount: micro / 1_000_000 });
+          n += fromMicro(micro);
+          if (n >= max) {
+            refBusts++;
+            n = fromMicro(BUSTED_PENALTY.heatAfterBust * 1_000_000);
+          }
+        } else if (roll < 0.4) {
+          sim.dispatch({ type: 'reduce-heat', amount: micro / 1_000_000 });
+          n -= fromMicro(micro);
+          if (n < 0n) n = 0n;
+        } else {
+          const ticks = 1 + Math.floor(rng.next() * 50);
+          for (let t = 0; t < ticks; t++) {
+            sim.step();
+            if (n === 0n) continue;
+            const rate = getHeatTier(floorMicro(n) / 1_000_000).decayPerGameMinute;
+            n -= BigInt(Math.round(rate * 100)) * MICRO; // rate/100 heat per game minute, 1/tps minutes
+            if (n < 0n) n = 0n;
+          }
+        }
+        expect(Math.round(sim.state.heat.value * 1_000_000)).toBe(floorMicro(n));
+        expect(sim.state.heat.timesBusted).toBe(refBusts);
+      }
+      expect(refBusts).toBeGreaterThan(0);
+    },
+  );
+
+  it('decays the last fraction of a millionth below the first whole unit', () => {
+    const saved = new Simulation().snapshot();
+    saved.heat.value = 0.0000003; // legacy save: value 0, with 0.3 of a millionth in the carry
+    const sim = new Simulation({ ticksPerSecond: 6, state: saved });
+    expect(sim.state.heat).toMatchObject({ value: 0, decayCarry: expect.closeTo(0.3) as number });
+    sim.step();
+    expect(sim.state.heat).toMatchObject({ value: 0, decayCarry: 0 });
   });
 
   it('commits the heat tier before announcing it', () => {

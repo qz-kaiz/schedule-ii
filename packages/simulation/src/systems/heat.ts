@@ -6,100 +6,116 @@ import { deduct } from './economy';
 import { loseFraction } from './inventory';
 
 /**
- * Heat is fixed-point: `state.heat.value` is always a whole number of millionths, so adding and
- * removing heat is exact integer arithmetic and float error can't build up over a long session.
- * 70 heat, a thousand rounds of decay and +1, then +30 must land on exactly 100 and bust; the
- * HUD and the tier lookup both read that same exact value.
+ * Heat is fixed-point. True heat is `value + decayCarry / 1e6`, where `value` is always a whole
+ * number of millionths and `decayCarry` is the fraction of a millionth above it, in [0, 1).
+ *
+ * - `value` is true heat rounded down, so `value` reaches 100 exactly when true heat does: busts
+ *   need no tolerance, and the HUD and the tier lookup (which both floor) agree with true heat.
+ * - Gains and losses are exact integer arithmetic, so float error can't build up over a session.
+ * - Decay per tick is rarely a whole number of millionths (0.25/min at 6 Hz is 41,666.67), so the
+ *   remainder lives in the carry: N ticks remove exactly rate × time at any tick rate.
  */
 const HEAT_SCALE = 1_000_000;
 const MAX_UNITS = HEAT_MAX * HEAT_SCALE;
 const MIN_UNITS = HEAT_MIN * HEAT_SCALE;
+/** Absorbs float noise in the carry, which is many orders of magnitude below one unit. */
+const CARRY_EPSILON = 1e-6;
 
 /** Heat value to integer millionths. Exact for any value this module stored. */
 function toUnits(heat: number): number {
   return Math.round(heat * HEAT_SCALE);
 }
 
-function clampUnits(units: number): number {
-  return Math.min(MAX_UNITS, Math.max(MIN_UNITS, units));
+/**
+ * Normalizes heat given as whole `units` plus a small fractional part `frac` (any sign, in
+ * millionths) into whole units and a carry in [0, 1), clamped to the meter's range. The two are
+ * kept apart so the fraction never mixes with a large number and loses precision.
+ */
+function split(units: number, frac: number): { units: number; carry: number } {
+  const whole = Math.floor(frac + CARRY_EPSILON);
+  const total = units + whole;
+  const carry = frac - whole;
+  if (total < MIN_UNITS || (total === MIN_UNITS && carry <= CARRY_EPSILON)) {
+    return { units: MIN_UNITS, carry: 0 };
+  }
+  if (total >= MAX_UNITS) return { units: MAX_UNITS, carry: 0 };
+  return { units: total, carry: carry > CARRY_EPSILON ? Math.min(carry, 1 - CARRY_EPSILON) : 0 };
 }
 
 /**
- * Stores a new heat value and its tier, then announces them. All state is committed before any
+ * Stores a new heat value, carry and tier, then announces them. All state is committed before any
  * event goes out, because listeners may read state or dispatch commands re-entrantly.
  */
-function commitHeat(state: GameState, units: number, emit: Emit, announceValue: boolean): void {
-  const value = units / HEAT_SCALE;
+function commitHeat(
+  state: GameState,
+  next: { units: number; carry: number },
+  emit: Emit,
+  announceValue: boolean,
+): void {
+  const value = next.units / HEAT_SCALE;
+  const changed = value !== state.heat.value;
   const from = state.heat.tierId;
   const to = getHeatTier(value).id;
   state.heat.value = value;
+  state.heat.decayCarry = next.carry;
   state.heat.tierId = to;
-  if (units === MIN_UNITS) state.heat.decayCarry = 0;
-  if (announceValue) emit({ type: 'heat:changed', value });
+  if (announceValue && changed) emit({ type: 'heat:changed', value });
   if (to !== from) emit({ type: 'heat:tier-changed', from, to });
 }
 
-function setHeatUnits(state: GameState, units: number, emit: Emit): void {
-  const next = clampUnits(units);
-  if (next === toUnits(state.heat.value)) return;
-  commitHeat(state, next, emit, true);
-}
-
-/**
- * Raises heat. Reaching 100 busts the player immediately.
- *
- * The stored value runs up to one unit high while decay is owed (see `decayHeat`), so the bust
- * check subtracts the carry: heat that is truly just under 100 must not bust, and stops one unit
- * short of 100 rather than showing the busted tier.
- */
+/** Raises heat. Reaching 100 busts the player immediately. */
 export function addHeat(state: GameState, amount: number, emit: Emit): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
-  const raw = toUnits(state.heat.value) + toUnits(amount);
-  // The epsilon absorbs float noise in the carry, which is far below one unit.
-  if (raw - state.heat.decayCarry >= MAX_UNITS - 1e-6) {
-    setHeatUnits(state, MAX_UNITS, emit);
-    bust(state, emit);
-    return;
-  }
-  if (raw >= MAX_UNITS) state.heat.decayCarry = 0;
-  setHeatUnits(state, Math.min(raw, MAX_UNITS - 1), emit);
+  commitHeat(
+    state,
+    split(toUnits(state.heat.value) + toUnits(amount), state.heat.decayCarry),
+    emit,
+    true,
+  );
+  if (toUnits(state.heat.value) >= MAX_UNITS) bust(state, emit);
 }
 
 /** Lowers heat, e.g. from laying low or bribes. */
 export function reduceHeat(state: GameState, amount: number, emit: Emit): void {
   if (!Number.isFinite(amount) || amount <= 0) return;
-  setHeatUnits(state, toUnits(state.heat.value) - toUnits(amount), emit);
+  commitHeat(
+    state,
+    split(toUnits(state.heat.value) - toUnits(amount), state.heat.decayCarry),
+    emit,
+    true,
+  );
 }
 
 /**
  * Repairs heat fields in a loaded state: snapshots from before fixed-point heat have no carry
- * (which would make decay NaN) and may hold values between millionths.
+ * (which would make decay NaN) and may hold values between millionths. Fractional heat is kept in
+ * the carry, never rounded up, so 99.9999997 stays critical instead of reading as busted.
  */
 export function normalizeHeatState(state: GameState): void {
   const { heat } = state;
   const carry: unknown = heat.decayCarry;
-  heat.decayCarry = typeof carry === 'number' && carry >= 0 && carry < 1 ? carry : 0;
-  heat.value = clampUnits(toUnits(Number.isFinite(heat.value) ? heat.value : 0)) / HEAT_SCALE;
+  const validCarry = typeof carry === 'number' && carry >= 0 && carry < 1 ? carry : 0;
+  const raw = Number.isFinite(heat.value) ? heat.value * HEAT_SCALE : 0;
+  // A value off the millionth grid is legacy data: its exact position is the carry to keep.
+  const onGrid = Math.abs(raw - Math.round(raw)) < CARRY_EPSILON;
+  const next = onGrid
+    ? split(Math.round(raw), validCarry)
+    : split(Math.floor(raw), raw - Math.floor(raw));
+  heat.value = next.units / HEAT_SCALE;
+  heat.decayCarry = next.carry;
   heat.tierId = getHeatTier(heat.value).id;
 }
 
 /**
  * Passive cool-down over `gameSeconds`. Decay is quiet (no heat:changed spam every tick) but
  * still announces tier changes.
- *
- * Each tick's decay is rarely a whole number of millionths (0.25/min at 6 Hz is 41,666.67), and
- * rounding it every tick would add up. Instead the fractional part carries over to the next tick,
- * so over N ticks heat falls by exactly the rate times the elapsed time.
  */
 export function decayHeat(state: GameState, gameSeconds: number, emit: Emit): void {
-  const units = toUnits(state.heat.value);
-  if (units <= MIN_UNITS || !(gameSeconds > 0)) return;
+  const cold = state.heat.value <= HEAT_MIN && state.heat.decayCarry === 0;
+  if (cold || !(gameSeconds > 0)) return;
   const rate = getHeatTier(state.heat.value).decayPerGameMinute;
-  const exact = (rate * HEAT_SCALE * gameSeconds) / 60 + state.heat.decayCarry;
-  // The tiny epsilon absorbs float error in `exact`, which is far below one unit.
-  const whole = Math.floor(exact + 1e-6);
-  state.heat.decayCarry = Math.max(0, exact - whole);
-  if (whole > 0) commitHeat(state, clampUnits(units - whole), emit, false);
+  const decay = (rate * HEAT_SCALE * gameSeconds) / 60;
+  commitHeat(state, split(toUnits(state.heat.value), state.heat.decayCarry - decay), emit, false);
 }
 
 /**
@@ -119,8 +135,7 @@ export function bust(state: GameState, emit: Emit): void {
   state.heat.timesBusted += 1;
   state.heat.businessLockedUntil = lockedUntil;
   emit({ type: 'heat:busted', cashLost, itemsLost, lockedUntil });
-  state.heat.decayCarry = 0;
-  setHeatUnits(state, toUnits(BUSTED_PENALTY.heatAfterBust), emit);
+  commitHeat(state, { units: toUnits(BUSTED_PENALTY.heatAfterBust), carry: 0 }, emit, true);
 }
 
 export function isBusinessLocked(state: DeepReadonly<GameState>): boolean {
