@@ -70,7 +70,8 @@ apps/client/src/
 - Staircases use an invisible ramp collider through the step edges. A capsule on real step
   geometry rocks on each edge and loses speed.
 - The camera pulls in immediately when its ray hits an obstruction and eases back out when
-  the view clears. It fades the avatar at close range.
+  the view clears. A close hit can bring the camera all the way to the orbit target.
+  The avatar fades out and the orbit angles keep mouse look working at zero distance.
 - All tuning (speeds, jump height, slope limit, camera distances, FOV, bindings) lives in
   `packages/game-data/src/player.ts`.
 
@@ -88,7 +89,7 @@ transform node so merging render meshes preserves the collision shapes.
 - `WORLD` blocks the player and the camera. Movement and step probes only query this layer.
 - `CAMERA_ONLY` keeps the camera out of large decorations and on the player's side of the
   apartment doorway. Use `solid: 'camera'` for these boxes. Use `visible: false` for a hidden
-  collider, such as the single box spanning the striped awning.
+  collider. SUNSTOP has separate camera boxes for the awning and the window display.
 - `PLAYER` contains the character capsule. The camera ray ignores this layer.
 - Use `solid: false` for decoration that should never obstruct movement or the view ray.
   The street's `trim` helper also disables shadow casting for these details.

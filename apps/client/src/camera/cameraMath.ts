@@ -56,18 +56,14 @@ export function resolveDistance(
   wanted: number,
   blockedAt: number | null,
   dt: number,
-  tuning: Pick<
-    CameraTuning,
-    'collisionPadding' | 'collisionMinDistance' | 'collisionReleaseSharpness'
-  >,
+  tuning: Pick<CameraTuning, 'collisionPadding' | 'collisionReleaseSharpness'>,
 ): number {
+  // Even the closest user zoom must yield to a hit. If there is no room for the
+  // padding, the orbit target is the last safe position.
   const allowed =
     blockedAt === null
       ? wanted
-      : Math.min(
-          wanted,
-          Math.max(tuning.collisionMinDistance, blockedAt - tuning.collisionPadding),
-        );
+      : Math.min(wanted, Math.max(0, blockedAt - tuning.collisionPadding));
   if (allowed <= current) return allowed;
   return damp(current, allowed, tuning.collisionReleaseSharpness, dt);
 }

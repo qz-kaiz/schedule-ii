@@ -32,7 +32,8 @@ describe('camera config', () => {
     const c = CAMERA_CONFIG;
     expect(c.minDistance).toBeLessThan(c.defaultDistance);
     expect(c.defaultDistance).toBeLessThan(c.maxDistance);
-    expect(c.collisionMinDistance).toBeLessThan(c.minDistance);
+    expect(c.collisionPadding).toBeGreaterThan(0);
+    expect(c.collisionPadding).toBeLessThan(c.minDistance);
     expect(c.minPitchDegrees).toBeLessThan(c.defaultPitchDegrees);
     expect(c.defaultPitchDegrees).toBeLessThan(c.maxPitchDegrees);
     expect(c.maxPitchDegrees).toBeLessThan(90);

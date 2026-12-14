@@ -105,6 +105,16 @@ function streetLayout(): BoxSpec[] {
 
   // Corner market shell. The striped canopy marks the far end of the crossing.
   place('market', 'coralRed', [10, 5, 8], [0, 0, 18]);
+  // At oblique angles, padding along the view ray alone can't clear the handles,
+  // frames and shelves. Stop the camera at the display while players reach the wall.
+  boxes.push({
+    name: 'market-display',
+    color: 'midnightNavy',
+    visible: false,
+    solid: 'camera',
+    size: [9.2, 3, 0.25],
+    at: [0, 1.5, 13.875],
+  });
   trim('shopfront', 'midnightNavy', [9, 3, 0.08], [0, 0, 13.95], 1.6);
   for (const x of [-4.5, -2.8, -1, 1, 2.8, 4.5])
     trim('frame', 'warmIvory', [0.12, 3, 0.15], [x, 0, 13.9]);

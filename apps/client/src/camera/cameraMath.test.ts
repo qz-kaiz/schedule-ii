@@ -44,17 +44,19 @@ describe('resolveDistance', () => {
     );
   });
 
-  it('never goes closer than the minimum, even against a wall at the target', () => {
-    expect(resolveDistance(6, 6, 0, 1 / 60, CAMERA_CONFIG)).toBe(
-      CAMERA_CONFIG.collisionMinDistance,
-    );
+  it.each([0, 0.1, 0.25, 0.38, 0.4])('keeps the eye on the near side of a hit at %s m', (hit) => {
+    const distance = resolveDistance(6, 6, hit, 1 / 60, CAMERA_CONFIG);
+    expect(distance).toBeGreaterThanOrEqual(0);
+    expect(distance).toBeLessThanOrEqual(hit);
+    expect(hit - distance).toBeCloseTo(Math.min(hit, CAMERA_CONFIG.collisionPadding));
+    expect(avatarOpacity(distance, CAMERA_CONFIG)).toBe(0);
   });
 
   it('eases back out once the wall is gone', () => {
-    const next = resolveDistance(2, 6, null, 1 / 60, CAMERA_CONFIG);
-    expect(next).toBeGreaterThan(2);
+    const next = resolveDistance(0, 6, null, 1 / 60, CAMERA_CONFIG);
+    expect(next).toBeGreaterThan(0);
     expect(next).toBeLessThan(6);
-    let d = 2;
+    let d = next;
     for (let i = 0; i < 300; i++) d = resolveDistance(d, 6, null, 1 / 60, CAMERA_CONFIG);
     expect(d).toBeCloseTo(6, 2);
   });

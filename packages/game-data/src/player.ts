@@ -68,8 +68,6 @@ export const CAMERA_CONFIG = {
   collisionReleaseSharpness: 6,
   /** Gap kept between the camera and any wall it backs into. */
   collisionPadding: 0.25,
-  /** Closest the camera may be pushed by a wall. */
-  collisionMinDistance: 0.4,
 
   /** The avatar fades out as the camera comes closer than this, fully hidden at `fadeEnd`. */
   fadeStart: 2,

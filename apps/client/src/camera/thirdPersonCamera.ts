@@ -100,7 +100,9 @@ export class ThirdPersonCamera {
       this.target.y + offset.y,
       this.target.z + offset.z,
     );
-    this.camera.setTarget(this.target);
+    // At zero distance there is no target direction for setTarget to infer.
+    // The orbit still defines the view, including while turning against a wall.
+    this.camera.rotation.set(this.orbit.pitch, this.orbit.yaw, 0);
     setAvatarOpacity(avatarOpacity(this.distance, CAMERA_CONFIG));
   }
 

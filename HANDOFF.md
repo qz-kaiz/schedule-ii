@@ -36,11 +36,12 @@ Compare `feat/phase-3-apartment-street` against `main`. The owner approves merge
 
 - Start at home, walk across the street to SUNSTOP and return over both curbs.
 - Near the shop, turn to face home and move sideways. Check the awning at several pitches.
-  A single camera collider spans all 15 stripes.
+  A single camera collider spans all 15 stripes. Back up until the wall stops the player,
+  then turn and sidestep past the windows. The camera should stay in front of the display.
 - At the doorway, the camera stays on the player's side of the frame. The avatar fades out
   between 2 m and 1.45 m so the view stays clear at the threshold.
 - Open `?world=yard` for the stairs, ramps, curb, ledge and crates.
-- Verification on the feature branch covered 209 Vitest tests and three Chrome tests on WebGL2.
+- Verification on the feature branch covered 216 Vitest tests and three Chrome tests on WebGL2.
   The street tests use Havok to distinguish camera and player collisions.
 - A fixed-step trace on the street round trip recorded three ticks without ground contact
   on each uphill curb. The same positions and heights occurred on `8b28789`. The overlay
@@ -115,8 +116,8 @@ version:
 - `apps/client/src/engine/createGame.ts`: builds the scene and runs one frame (simulation, then
   player, then camera, then render). It replaced the old `bootScene.ts`.
 - `apps/client/src/engine/physics.ts`: loads Havok WebAssembly once (`?url` import, excluded
-  from Vite's dependency pre-bundling). Collision layers are `WORLD` = 1 and `PLAYER` = 2. If the
-  scene is disposed while Havok loads, it throws `SceneDisposedError`.
+  from Vite's dependency pre-bundling). Layers are `WORLD` = 1, `PLAYER` = 2 and `CAMERA_ONLY` = 4.
+  If the scene is disposed while Havok loads, it throws `SceneDisposedError`.
 - `apps/client/src/player/movement.ts`: pure, unit-tested movement rules.
   - Camera-relative input, acceleration and braking, ground speed preserved on slopes.
   - Jump buffer (120 ms), coyote time (100 ms), air momentum.
@@ -125,7 +126,7 @@ version:
   stepped at a fixed 60 Hz through the simulation package's `FixedTickLoop`, with render
   interpolation.
 - `apps/client/src/camera/cameraMath.ts` and `thirdPersonCamera.ts`: orbit, zoom, collision
-  against `WORLD` only, avatar fade when close.
+  against `WORLD` and `CAMERA_ONLY`, avatar fade when close.
 - `apps/client/src/world/testYard.ts`: the grey-box course. Boxes take `visible: false`
   (invisible collider) and `solid: false` (decoration only).
 - `packages/game-data/src/player.ts`: every movement and camera setting, plus key bindings.

@@ -5,7 +5,10 @@ import { PhysicsRaycastResult } from '@babylonjs/core/Physics/physicsRaycastResu
 import { HavokPlugin } from '@babylonjs/core/Physics/v2/Plugins/havokPlugin';
 import { Scene } from '@babylonjs/core/scene';
 import HavokPhysics from '@babylonjs/havok';
+import { CAMERA_CONFIG } from '@schedule-ii/game-data';
+import { degToRad } from '@schedule-ii/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { orbitOffset, resolveDistance } from '../camera/cameraMath';
 import { CAMERA_MASK, COLLISION_LAYER } from '../engine/physics';
 import type { StaticWorld } from './buildWorld';
 import { buildStreetGeometry } from './starterStreet';
@@ -35,6 +38,30 @@ describe('starter street collision', () => {
     const joint = scene.meshes.find((mesh) => mesh.name.startsWith('paving-joint'));
     expect(joint?.receiveShadows).toBe(true);
     expect(world.shadowCasters).not.toContain(joint);
+  });
+
+  // At wall contact the capsule can get to z = 13.64. The handles project to 13.765.
+  it.each([
+    [0, 180],
+    [1.4, 180],
+    [1.4, 105],
+  ])('clears the shop display from x=%s at yaw %s', (x, yaw) => {
+    const target = new Vector3(x, 1.5, 13.64);
+    const orbit = { yaw: degToRad(yaw), pitch: degToRad(CAMERA_CONFIG.defaultPitchDegrees) };
+    const zoom = CAMERA_CONFIG.defaultDistance;
+    const offset = orbitOffset(orbit, zoom + CAMERA_CONFIG.collisionPadding);
+    const end = target.add(new Vector3(offset.x, offset.y, offset.z));
+    const hit = new PhysicsRaycastResult();
+    physics.raycast(target, end, hit, { collideWith: CAMERA_MASK });
+    expect(hit.hasHit).toBe(true);
+    const distance = resolveDistance(zoom, zoom, hit.hitDistance, 1 / 60, CAMERA_CONFIG);
+    expect(target.z + orbitOffset(orbit, distance).z).toBeLessThan(13.765);
+
+    // The player still reaches the building wall, even at the display.
+    const playerHit = new PhysicsRaycastResult();
+    physics.raycast(target, end, playerHit, { collideWith: COLLISION_LAYER.WORLD });
+    expect(playerHit.body?.transformNode.name).toBe('market');
+    expect(playerHit.hitPointWorld.z).toBeCloseTo(14);
   });
 
   it.each([
