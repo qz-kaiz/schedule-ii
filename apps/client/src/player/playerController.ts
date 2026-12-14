@@ -15,6 +15,7 @@ import type { KeyboardInput } from './input';
 import {
   NO_JUMP_TIMERS,
   RISING_SPEED,
+  STEP_TOP_MIN_NORMAL_Y,
   cameraRelativeDirection,
   nextVelocity,
   planeRise,
@@ -163,7 +164,9 @@ export class PlayerController {
     }
     // Havok reports support anywhere within its contact tolerance, so a landing can stop above
     // the floor. Rest the feet at the same clearance every time.
-    if (this.grounded && !steppingUp) this.settle();
+    if (this.grounded && !steppingUp && surface.averageSurfaceNormal.y >= STEP_TOP_MIN_NORMAL_Y) {
+      this.settle();
+    }
 
     const jump = stepJump(
       this.jumpTimers,
@@ -283,7 +286,14 @@ export class PlayerController {
     const position = this.controller.getPosition();
     const foot = this.footY();
     const probe = this.probeDown(position.x, position.z, foot + 0.05, foot - 0.3);
-    const drop = settleDistance(foot, probe, this.controller.keepDistance);
+    const { keepDistance, keepContactTolerance } = this.controller;
+    // Havok only reports support within keepDistance + keepContactTolerance of a surface.
+    const drop = settleDistance(
+      foot,
+      probe,
+      keepDistance,
+      keepDistance + keepContactTolerance + 0.01,
+    );
     if (drop !== null) this.controller.setPosition(position.subtract(new Vector3(0, drop, 0)));
   }
 

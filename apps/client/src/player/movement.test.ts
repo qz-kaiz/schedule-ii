@@ -276,9 +276,30 @@ describe('ramp crests and landing settle', () => {
   });
 
   it('settles a hovering landing down to the clearance on flat ground only', () => {
-    expect(settleDistance(0.15, flat(0), 0.05)).toBeCloseTo(0.1);
-    expect(settleDistance(0.06, flat(0), 0.05)).toBeNull();
-    expect(settleDistance(0.15, { y: 0, normalY: 0.9 }, 0.05)).toBeNull();
-    expect(settleDistance(0.15, null, 0.05)).toBeNull();
+    expect(settleDistance(0.15, flat(0), 0.05, 0.16)).toBeCloseTo(0.1);
+    expect(settleDistance(0.06, flat(0), 0.05, 0.16)).toBeNull();
+    expect(settleDistance(0.15, { y: 0, normalY: 0.9 }, 0.05, 0.16)).toBeNull();
+    expect(settleDistance(0.15, null, 0.05, 0.16)).toBeNull();
+  });
+
+  it('never settles beyond the support range, so a capsule on a curb edge stays up', () => {
+    // Resting on a 0.21 m curb's edge while the ray under the center hits the floor.
+    expect(settleDistance(0.23, flat(0), 0.05, 0.16)).toBeNull();
+  });
+
+  it('never steps down when walking downhill onto flat ground', () => {
+    // Bottom of a ramp: flat ground 4 cm below the feet, slope extrapolated 18 cm lower.
+    expect(stepUpHeight(0, flat(-0.04), PLAYER_CONFIG, -0.18)).toBeNull();
+    expect(stepUpHeight(0, flat(0.02), PLAYER_CONFIG, -0.18)).toBeNull();
+  });
+
+  it('still climbs a step at the top of a steep walkable ramp', () => {
+    // 40° ramp: over a 0.43 m reach the slope alone would rise 0.36 m, more than a step. The
+    // ramp ends 0.42 m ahead at a platform 0.10 m higher.
+    const tan = Math.tan((40 * Math.PI) / 180);
+    const rise = stepUpHeight(0, flat(0.42 * tan + 0.1), PLAYER_CONFIG, 0.43 * tan);
+    expect(rise).toBeCloseTo(0.42 * tan + 0.1);
+    // ...but a flat crest at the same ramp is not a step.
+    expect(stepUpHeight(0, flat(0.42 * tan), PLAYER_CONFIG, 0.43 * tan)).toBeNull();
   });
 });
