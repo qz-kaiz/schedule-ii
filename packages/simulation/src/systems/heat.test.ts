@@ -10,6 +10,7 @@ describe('heat', () => {
     const { state } = setup();
     expect(state.heat).toEqual({
       value: 0,
+      decayCarry: 0,
       tierId: 'quiet',
       timesBusted: 0,
       businessLockedUntil: null,
